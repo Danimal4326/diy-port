@@ -215,10 +215,9 @@ def _load_page():
 
 
 PAGE_HTML = _load_page()
-# Root-level instance management is localhost-only by default. Status polling can
-# still be exposed on the LAN; opt in explicitly if remote management is wanted.
-ALLOW_REMOTE_INSTANCE_CONTROL = os.environ.get(
-    "AIPORT_WEBUI_ALLOW_REMOTE", "").strip().lower() in ("1", "true", "yes", "on")
+# Management is reachable from any client that can reach the port: containers and
+# port-forwarded deployments never present a loopback peer. There is no auth, so
+# binding stays loopback-only unless the operator asks for more.
 MAX_BODY_BYTES = 64 * 1024
 CSRF_TOKENS = set()
 CSRF_LOCK = threading.Lock()
@@ -356,10 +355,6 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not _check_token(self.headers.get("X-CSRF-Token", "")):
             self._send_json({"error": "invalid CSRF token"}, status=403)
-            return
-        if (not ALLOW_REMOTE_INSTANCE_CONTROL
-                and self.client_address[0] not in ("127.0.0.1", "::1")):
-            self._send_json({"error": "management is localhost-only"}, status=403)
             return
         try:
             length = int(self.headers.get("Content-Length", 0) or 0)

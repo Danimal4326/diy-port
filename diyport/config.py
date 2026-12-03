@@ -482,6 +482,31 @@ def effective_fw_version(configured, state_dir=None):
     return pinned_fw_version(state_dir) or configured
 
 
+def read_adopt_state(state_dir=None):
+    """The adopt_state.json dict, or {} when missing/unreadable."""
+    path = os.path.join(state_dir or default_state_dir(), "adopt_state.json")
+    try:
+        with open(path) as f:
+            data = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def is_adopted(state_dir=None):
+    """Same predicate as http_api/avclient: a token or at least one host."""
+    state = read_adopt_state(state_dir)
+    return bool(state.get("token")) or bool(state.get("hosts"))
+
+
+def console_host(state_dir=None, cfg=None):
+    """The console this instance is adopted to, else the configured host."""
+    hosts = read_adopt_state(state_dir).get("hosts") or []
+    if hosts:
+        return str(hosts[0])
+    return str((cfg or {}).get("host") or "")
+
+
 def pin_fw_version(state_dir, version):
     """Persist the version a simulated UpdateFirmwareRequest 'installed'."""
     atomic_write_json(os.path.join(state_dir or default_state_dir(), "fw_version.json"),

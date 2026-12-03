@@ -229,6 +229,14 @@ def main():
             restreamer_bin(),
             onvif_push.restreamer_sock(args.state_dir))
         restreamer.start()
+    if os.environ.get("DIY_ORCHESTRATOR", "1") != "0":
+        procs.append(subprocess.Popen([
+            sys.executable, os.path.join(HERE, "stage6_orchestrator", "reporter.py"),
+            "--state-dir", args.state_dir, "--bind-ip", args.bind_ip,
+            "--hostname", args.hostname, "--device-id", args.device_id, *common,
+        ]))
+    else:
+        print("Orchestrator reporter disabled (DIY_ORCHESTRATOR=0)")
 
     print(f"Started {len(procs)} components. Ctrl-C to stop all.")
 

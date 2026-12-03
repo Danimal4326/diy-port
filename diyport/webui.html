@@ -4,6 +4,8 @@
 <html>
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="csrf" content="{{CSRF}}">
 <title>AI Port Dev Box</title>
 <style>
   body { background:#111; color:#eee; font-family: system-ui, sans-serif; margin:0; padding:2rem; }
@@ -27,6 +29,8 @@
   .new-instance { display:flex; gap:0.6rem; margin-top:0.8rem; }
   .new-instance input { background:#111; border:1px solid #333; color:#eee; border-radius:6px;
     padding:0.5rem 0.7rem; font-size:0.9rem; flex:1; max-width:200px; }
+  .new-instance select { background:#111; border:1px solid #333; color:#eee; border-radius:6px;
+    padding:0.5rem 0.7rem; font-size:0.9rem; min-width:220px; }
   button { background:#2a2a2a; border:1px solid #3a3a3a; color:#eee; border-radius:6px;
     padding:0.5rem 1rem; font-size:0.9rem; cursor:pointer; }
   button:hover { background:#333; }
@@ -44,6 +48,19 @@
   .err { color:#f87171; font-size:0.85rem; margin-top:0.6rem; }
   .err.ok { color:#4ade80; }
   code { background:#111; padding:0.1rem 0.35rem; border-radius:4px; font-size:0.85em; }
+  .status-card, .orch-card { grid-column:1 / -1; }
+  .status-card table.instances td, .status-card table.instances th { white-space:nowrap; }
+  .orch-form { display:grid; grid-template-columns:2fr 1fr; gap:0.8rem; margin-top:0.8rem; }
+  .orch-form label { display:flex; flex-direction:column; gap:0.3rem; color:#999; font-size:0.8rem; }
+  .orch-form .wide { grid-column:1 / -1; }
+  .orch-form input, .orch-form select { background:#111; border:1px solid #333; color:#eee;
+    border-radius:6px; padding:0.5rem 0.7rem; font-size:0.9rem; width:100%; }
+  .orch-form input:focus { outline:none; border-color:#4ade80; }
+  .orch-actions { display:flex; align-items:center; gap:0.7rem; flex-wrap:wrap; }
+  .orch-actions .sub { margin:0; }
+  .ok { color:#4ade80; }
+  .bad { color:#f87171; }
+  @media (max-width: 750px) { .orch-form { grid-template-columns:1fr; } .orch-form .wide { grid-column:auto; } }
 </style>
 </head>
 <body>
@@ -61,6 +78,46 @@
     <div class="bar"><div class="bar-fill" id="npu-bar" style="width:0%"></div></div></div>
   <div class="card cores-card"><div class="label">Per-core CPU</div>
     <div class="cores-grid" id="cores-grid"></div></div>
+  <div class="card status-card">
+    <div class="label">AI Port status</div>
+    <div class="sub">Adoption, cameras and orchestrator configuration per instance. The production/main instance may not be in the teardown table below.</div>
+    <table class="instances"><thead><tr>
+      <th>Instance</th><th>State</th><th>Adopted</th><th>Console</th><th>Cameras</th><th>Orchestrator</th>
+    </tr></thead><tbody id="status-body">
+      <tr class="empty-row"><td colspan="6">loading&hellip;</td></tr>
+    </tbody></table>
+  </div>
+  <div class="card orch-card">
+    <div class="label">diy-orchestrator</div>
+    <div class="sub">Configure the selected instance. Saved to its state directory at mode 0600; the reporter reloads it on its next cycle. The reporter also reads DIY_ORCHESTRATOR_* from the instance unit when no file is saved. Keys are never shown again; leave a key blank to keep the current one.</div>
+    <div class="new-instance"><select id="orch-instance"></select></div>
+    <div class="sub" id="orch-status">loading&hellip;</div>
+    <form class="orch-form" id="orch-form" autocomplete="off">
+      <label class="wide">Endpoint
+        <input id="orch-endpoint" placeholder="https://orchestrator.example/api/v1/report" spellcheck="false">
+      </label>
+      <label>Report key
+        <input id="orch-report-key" type="password" placeholder="diyo_<id>_<secret>">
+      </label>
+      <label>Control key
+        <input id="orch-control-key" type="password" placeholder="optional">
+      </label>
+      <label>Report interval (seconds)
+        <input id="orch-interval" type="number" min="1" max="86400" value="30">
+      </label>
+      <label>CA bundle
+        <input id="orch-ca" placeholder="/path/to/orchestrator-ca.pem" spellcheck="false">
+      </label>
+      <label class="wide" style="flex-direction:row;align-items:center;gap:0.5rem;color:#ccc">
+        <input type="checkbox" id="orch-clear-control" style="width:auto"> Remove control key
+      </label>
+      <div class="orch-actions wide">
+        <button type="submit" id="orch-save">Save</button>
+        <button type="button" id="orch-clear">Clear saved config</button>
+        <span class="sub" id="orch-msg"></span>
+      </div>
+    </form>
+  </div>
   <div class="card instances-card">
     <div class="label">AI Port instances</div>
     <div class="sub">The box's original/production AI Port (systemd-managed) isn't listed here &mdash;
@@ -78,6 +135,12 @@
   </div>
 </div>
 <script>
+const csrf = document.querySelector('meta[name="csrf"]').content;
+function esc(v) {
+  return String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[c]));
+}
 function setStat(prefix, pct, label, sub) {
   document.getElementById(prefix + "-val").textContent = (pct === null || pct === undefined) ? "n/a" : label;
   document.getElementById(prefix + "-bar").style.width = (pct || 0) + "%";
@@ -193,7 +256,7 @@ async function createInstance() {
   btn.textContent = "Starting… (DHCP can take up to 20s)";
   try {
     const r = await fetch("/api/instances/create", {
-      method: "POST", headers: {"Content-Type": "application/json"},
+      method: "POST", headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf},
       body: JSON.stringify({name}),
     });
     const d = await r.json();
@@ -212,7 +275,7 @@ async function destroyInstance(name, btn) {
   if (btn) { btn.disabled = true; btn.textContent = "Tearing down…"; }
   try {
     const r = await fetch("/api/instances/destroy", {
-      method: "POST", headers: {"Content-Type": "application/json"},
+      method: "POST", headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf},
       body: JSON.stringify({name}),
     });
     const d = await r.json().catch(() => ({}));
@@ -224,6 +287,173 @@ async function destroyInstance(name, btn) {
     if (btn) { btn.disabled = false; btn.textContent = "Tear down"; }
   }
 }
+const statusBody = document.getElementById("status-body");
+const orchInstance = document.getElementById("orch-instance");
+const orchStatus = document.getElementById("orch-status");
+const orchEndpoint = document.getElementById("orch-endpoint");
+const orchReportKey = document.getElementById("orch-report-key");
+const orchControlKey = document.getElementById("orch-control-key");
+const orchInterval = document.getElementById("orch-interval");
+const orchCA = document.getElementById("orch-ca");
+const orchClearControl = document.getElementById("orch-clear-control");
+const orchMsg = document.getElementById("orch-msg");
+let orchTargets = [];
+let orchFormFor = null;
+
+function ageIso(iso) {
+  const then = Date.parse(iso);
+  if (!Number.isFinite(then)) return "";
+  const s = Math.max(0, Math.floor((Date.now() - then) / 1000));
+  if (s < 60) return s + "s ago";
+  if (s < 3600) return Math.floor(s / 60) + "m ago";
+  return Math.floor(s / 3600) + "h ago";
+}
+
+function updateOrchStatus(name) {
+  const t = orchTargets.find((x) => x.name === name);
+  if (!t) { orchStatus.textContent = "no instance selected"; return; }
+  const o = t.orchestrator || {}, last = t.last || {};
+  const bits = [];
+  bits.push(o.source ? "source " + esc(o.source) : "no saved config");
+  if (o.error) bits.push('<span class="bad">' + esc(o.error) + "</span>");
+  if (o.endpoint) bits.push("endpoint <code>" + esc(o.endpoint) + "</code>");
+  bits.push("report key " + (o.report_key_set ? "set" : "not set"));
+  bits.push("control key " + (o.control_key_set ? "set" : "not set"));
+  if (last.last_success) bits.push("last report " + ageIso(last.last_success));
+  if (last.last_status != null) bits.push("status " + esc(last.last_status));
+  if (last.last_error) bits.push('<span class="bad">' + esc(last.last_error) + "</span>");
+  orchStatus.innerHTML = bits.join(" · ");
+}
+
+function fillOrchForm(name) {
+  const t = orchTargets.find((x) => x.name === name);
+  if (!t) return;
+  const o = t.orchestrator || {};
+  orchEndpoint.value = o.endpoint || "";
+  orchInterval.value = o.interval || 30;
+  orchCA.value = o.ca || "";
+  orchReportKey.value = "";
+  orchControlKey.value = "";
+  orchReportKey.placeholder = o.report_key_set ? "configured; leave blank to keep" : "diyo_<id>_<secret>";
+  orchControlKey.placeholder = o.control_key_set ? "configured; leave blank to keep" : "optional";
+  orchClearControl.checked = false;
+  orchClearControl.disabled = !o.control_key_set;
+  updateOrchStatus(name);
+}
+
+function selectOrch(name, force) {
+  if (!name) return;
+  if (force || orchFormFor !== name) {
+    fillOrchForm(name);
+    orchFormFor = name;
+  } else {
+    updateOrchStatus(name);
+  }
+}
+
+async function pollOrchestrator() {
+  try {
+    const r = await fetch("/api/orchestrator");
+    const list = await r.json();
+    orchTargets = list;
+    const selected = orchInstance.value;
+    orchInstance.innerHTML = list.map((t) =>
+      `<option value="${esc(t.name)}">${esc(t.name)}</option>`).join("");
+    if (list.some((t) => t.name === selected)) orchInstance.value = selected;
+    else if (list.length) orchInstance.value = list[0].name;
+    statusBody.innerHTML = list.map((t) => {
+      const o = t.orchestrator || {}, last = t.last || {};
+      const state = t.mode === "default"
+        ? '<span class="dot down"></span>manual'
+        : (t.running
+          ? '<span class="dot up"></span>running'
+          : '<span class="dot down"></span>stopped');
+      const orch = o.endpoint
+        ? `${o.report_key_set ? "report set" : "report missing"}, ` +
+          `${o.control_key_set ? "control set" : "control missing"}`
+        : "not configured";
+      const tail = last.last_status != null ? ` · ${last.last_status}` : "";
+      return `<tr><td>${esc(t.name)}</td><td>${state}</td>` +
+             `<td>${t.adopted ? "yes" : "no"}</td>` +
+             `<td><code>${esc(t.console || "--")}</code></td>` +
+             `<td>${t.cameras_online}/${t.cameras}</td>` +
+             `<td>${esc(orch)}${tail}</td></tr>`;
+    }).join("") || '<tr class="empty-row"><td colspan="6">no instances</td></tr>';
+    selectOrch(orchInstance.value, false);
+  } catch (e) {
+    orchStatus.innerHTML = '<span class="bad">status unavailable: ' + esc(e.message) + "</span>";
+  }
+}
+
+orchInstance.addEventListener("change", () => selectOrch(orchInstance.value, true));
+
+document.getElementById("orch-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const name = orchInstance.value;
+  if (!name) return;
+  orchMsg.textContent = "Saving…";
+  orchMsg.className = "sub";
+  const body = {
+    endpoint: orchEndpoint.value.trim(),
+    report_key: orchReportKey.value.trim(),
+    control_key: orchControlKey.value.trim(),
+    interval: Number(orchInterval.value || 0),
+    ca: orchCA.value.trim(),
+    clear_control_key: orchClearControl.checked,
+  };
+  try {
+    const r = await fetch(`/api/orchestrator/${encodeURIComponent(name)}`, {
+      method: "POST",
+      headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf},
+      body: JSON.stringify(body),
+    });
+    const out = await r.json();
+    if (!r.ok || out.error) {
+      orchMsg.textContent = out.error || "Save failed";
+      orchMsg.className = "sub bad";
+      return;
+    }
+    orchMsg.textContent = "Saved. The reporter picks it up on its next cycle.";
+    orchMsg.className = "sub ok";
+    orchReportKey.value = "";
+    orchControlKey.value = "";
+    orchClearControl.checked = false;
+    orchFormFor = null;
+    await pollOrchestrator();
+  } catch (err) {
+    orchMsg.textContent = "Save failed: " + err.message;
+    orchMsg.className = "sub bad";
+  }
+});
+
+document.getElementById("orch-clear").addEventListener("click", async () => {
+  const name = orchInstance.value;
+  if (!name) return;
+  if (!confirm(`Remove the saved orchestrator configuration for '${name}'?`)) return;
+  orchMsg.textContent = "Clearing…";
+  orchMsg.className = "sub";
+  try {
+    const r = await fetch(`/api/orchestrator/${encodeURIComponent(name)}/clear`, {
+      method: "POST", headers: {"X-CSRF-Token": csrf},
+    });
+    const out = await r.json();
+    if (!r.ok || out.error) {
+      orchMsg.textContent = out.error || "Clear failed";
+      orchMsg.className = "sub bad";
+      return;
+    }
+    orchMsg.textContent = "Saved configuration removed.";
+    orchMsg.className = "sub ok";
+    orchFormFor = null;
+    await pollOrchestrator();
+  } catch (err) {
+    orchMsg.textContent = "Clear failed: " + err.message;
+    orchMsg.className = "sub bad";
+  }
+});
+
+pollOrchestrator();
+setInterval(pollOrchestrator, 4000);
 pollInstances();
 setInterval(pollInstances, 4000);
 </script>

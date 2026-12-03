@@ -76,6 +76,15 @@ def _mac_with_colons(mac_nosep):
     return ":".join(mac_nosep[i:i + 2] for i in range(0, 12, 2))
 
 
+def _normalize_mac(mac):
+    if not mac:
+        return None
+    raw = str(mac).replace(":", "").replace("-", "").strip().upper()
+    if len(raw) != 12 or any(c not in "0123456789ABCDEF" for c in raw):
+        raise InstanceError("mac must be 12 hex digits")
+    return raw
+
+
 def _systemctl(*args):
     return subprocess.run(["systemctl", *args], capture_output=True, text=True)
 
@@ -211,7 +220,7 @@ def refresh_instance(name):
     return {**entry, "name": name, "running": True}
 
 
-def create_instance(name, parent_iface=None, ip=None, netmask=None, gateway=None):
+def create_instance(name, parent_iface=None, ip=None, netmask=None, gateway=None, mac=None):
     if not NAME_RE.match(name):
         raise InstanceError(
             "name must be 1-12 characters, letters/digits/-/_ only (kept short: "
@@ -219,6 +228,7 @@ def create_instance(name, parent_iface=None, ip=None, netmask=None, gateway=None
     reg = _load_registry()
     if name in reg:
         raise InstanceError(f"instance {name!r} already exists")
+    mac_nosep = _normalize_mac(mac)
 
     cfg = config.load_config()
     # Prefer cfg parent_iface, then iface, then auto-detect -- never a
@@ -247,7 +257,7 @@ def create_instance(name, parent_iface=None, ip=None, netmask=None, gateway=None
         "mode": "macvlan",
         "iface": iface,
         "parent_iface": parent_iface,
-        "mac": _random_mac(),
+        "mac": mac_nosep or _random_mac(),
         "device_id": str(uuid.uuid4()),
         "hostname": f"{cfg['hostname']}-{name}",
         "state_dir": state_dir,
@@ -289,7 +299,7 @@ def create_instance(name, parent_iface=None, ip=None, netmask=None, gateway=None
     return {**entry, "name": name, "running": True, "ip": ip_addr}
 
 
-def destroy_instance(name):
+def destroy_instance(name, keep_state=False):
     reg = _load_registry()
     entry = reg.get(name)
     if not entry:
@@ -310,7 +320,7 @@ def destroy_instance(name):
     # Destroy is a real teardown: the state dir holds the adopt token/certs and
     # leases for this identity, and the stream dir can hold its last frame.
     state_dir = entry.get("state_dir")
-    if state_dir:
+    if state_dir and not keep_state:
         shutil.rmtree(state_dir, ignore_errors=True)
         shutil.rmtree(config.stream_dir(state_dir), ignore_errors=True)
 

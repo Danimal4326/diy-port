@@ -55,6 +55,7 @@ import onvif_push
 import shared_decode
 import onvif_restream
 import regions
+import runtime_snapshot
 from procutil import start_stderr_drain
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -3537,6 +3538,54 @@ def _note_frame(device_id, seq, busy_s, now=None):
                                "calls0": _detector_calls[device_id]}
 
 
+def _camera_snapshot():
+    """One runtime.json camera entry per device known to the stream/counter tables."""
+    now = time.monotonic()
+    ids = (set(_active_streams) | set(_stream_points) | set(_stream_probe)
+           | set(_last_frame_at) | set(_frame_stats))
+    cameras = {}
+    for device_id in sorted(ids):
+        probe = _stream_probe.get(device_id) or {}
+        stats = _frame_stats.get(device_id) or {}
+        delivered = 0
+        if stats:
+            delivered = max(0, int(stats.get("last_seq", 0)) - int(stats.get("first_seq", 0)))
+        analysed = max(0, int(stats.get("analysed", 0)))
+        busy_s = float(stats.get("busy_s", 0.0) or 0.0)
+        last = _last_frame_at.get(device_id)
+        age = max(0.0, now - last) if last is not None else None
+        online = device_id in _active_streams and age is not None and age < 30.0
+        width, height = _stream_dims.get(device_id, (None, None))
+        width = width or probe.get("width")
+        height = height or probe.get("height")
+        fps = probe.get("fps")
+        if fps is None and stats and now > stats.get("t0", now):
+            fps = round(delivered / max(now - stats["t0"], 1.0), 1)
+        cameras[device_id] = {
+            "online": online,
+            "fps": fps,
+            "inference_ms": round(1000.0 * busy_s / analysed, 1) if analysed else None,
+            "frames": delivered,
+            "analysed": analysed,
+            "skipped": max(0, delivered - analysed),
+            "width": width,
+            "height": height,
+            "codec": probe.get("codec"),
+            "last_frame_age": round(age, 1) if age is not None else None,
+        }
+    return cameras
+
+
+def _runtime_snapshot_loop(state_dir):
+    """Write the snapshot the orchestrator reporter reads every 5 seconds."""
+    while True:
+        try:
+            runtime_snapshot.write(state_dir, _camera_snapshot())
+        except Exception:
+            log.exception("runtime snapshot write failed")
+        time.sleep(5)
+
+
 def _start_motion_detector(ws, device_id, preserve_tracks=False):
     # Runs the classifier on each analysed frame; gating happens in _scene_changed.
     _stop_motion_detector(device_id, preserve_tracks=preserve_tracks)
@@ -5358,6 +5407,8 @@ def main():
     # The restream child inherits this, so both sides name the same detect socket.
     os.environ["AIPORT_DETECT_NAMESPACE"] = os.path.abspath(STATE_DIR or HERE)
     _reset_stream_dir()
+    threading.Thread(target=_runtime_snapshot_loop, args=(STATE_DIR,), daemon=True,
+                     name="diyport-runtime").start()
     if hoststats.enabled():
         # Once a minute beside the frame stats: CPU by diy-port/Frigate/OrbStack, GPU, ANE.
         hoststats.start()

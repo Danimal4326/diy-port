@@ -19,14 +19,22 @@ import glob
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
+import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import unquote
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # Shelled out to (not imported) so this stays stdlib-only; also inherits this process's root privileges.
 INSTANCE_MANAGER = os.path.join(HERE, "instance_manager.py")
+_ORCH_DIR = os.path.join(HERE, "stage6_orchestrator")
+if _ORCH_DIR not in sys.path:
+    sys.path.insert(0, _ORCH_DIR)
+import config  # noqa: E402
+import settings as orchestrator_settings  # noqa: E402
 
 GPU_UTIL_PATH = "/sys/devices/platform/fb000000.gpu/utilisation"
 NPU_LOAD_PATH = "/sys/kernel/debug/rknpu/load"
@@ -212,6 +220,85 @@ PAGE_HTML = _load_page()
 ALLOW_REMOTE_INSTANCE_CONTROL = os.environ.get(
     "AIPORT_WEBUI_ALLOW_REMOTE", "").strip().lower() in ("1", "true", "yes", "on")
 MAX_BODY_BYTES = 64 * 1024
+CSRF_TOKENS = set()
+CSRF_LOCK = threading.Lock()
+
+
+def _new_token():
+    token = secrets.token_urlsafe(24)
+    with CSRF_LOCK:
+        if len(CSRF_TOKENS) >= 64:
+            CSRF_TOKENS.clear()
+        CSRF_TOKENS.add(token)
+    return token
+
+
+def _check_token(token):
+    with CSRF_LOCK:
+        return token in CSRF_TOKENS
+
+
+def _read_runtime(state_dir):
+    try:
+        with open(os.path.join(state_dir, "runtime.json")) as f:
+            data = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _instance_status(inst):
+    state_dir = str(inst.get("state_dir") or "")
+    runtime = _read_runtime(state_dir) if state_dir else {}
+    cameras = runtime.get("cameras") or {}
+    if not isinstance(cameras, dict):
+        cameras = {}
+    online = sum(1 for cam in cameras.values()
+                 if isinstance(cam, dict) and cam.get("online"))
+    return {
+        "name": inst.get("name"),
+        "state_dir": state_dir,
+        "mode": inst.get("mode"),
+        "running": bool(inst.get("running")),
+        "ip": inst.get("ip"),
+        "adopted": config.is_adopted(state_dir) if state_dir else False,
+        "console": config.console_host(state_dir) if state_dir else "",
+        "cameras": len(cameras),
+        "cameras_online": online,
+        "orchestrator": (orchestrator_settings.summary(state_dir, allow_env=False)
+                         if state_dir else {}),
+        "last": orchestrator_settings.read_status(state_dir) if state_dir else {},
+    }
+
+
+def orchestrator_targets():
+    """Every instance the UI can configure, deduplicated by state dir."""
+    out = []
+    seen = set()
+    for inst in list_instances():
+        state_dir = os.path.abspath(str(inst.get("state_dir") or ""))
+        if not state_dir or state_dir in seen:
+            continue
+        seen.add(state_dir)
+        out.append(_instance_status(inst))
+    default = os.path.abspath(config.default_state_dir())
+    if default not in seen:
+        name = "default"
+        used = {item["name"] for item in out}
+        while name in used:
+            name = "manual"
+        out.append(_instance_status({
+            "name": name, "state_dir": default, "mode": "default",
+            "running": False, "ip": None,
+        }))
+    return out
+
+
+def _target_state_dir(name):
+    for item in orchestrator_targets():
+        if item["name"] == name:
+            return item["state_dir"]
+    return None
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -220,56 +307,111 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass  # polled every second, not worth logging
 
+    def _headers(self):
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
+            "connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; "
+            "base-uri 'none'; form-action 'self'")
+
+    def _send_json(self, obj, status=200):
+        body = json.dumps(obj).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self._headers()
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_html(self, body):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self._headers()
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
-        if self.path == "/" or self.path == "/index.html":
-            body = PAGE_HTML.encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+        if self.path in ("/", "/index.html"):
+            self._send_html(PAGE_HTML.replace("{{CSRF}}", _new_token()).encode())
         elif self.path == "/api/stats":
             self._send_json(collect_stats())
         elif self.path == "/api/instances":
             # Hide physical-mode instances (permanent, systemd-managed): no misleading "Tear down" button.
             self._send_json([i for i in list_instances() if i.get("mode") != "physical"])
+        elif self.path == "/api/orchestrator":
+            self._send_json(orchestrator_targets())
         else:
             self.send_response(404)
             self.end_headers()
 
     def do_POST(self):
-        if self.path not in ("/api/instances/create", "/api/instances/destroy"):
-            self.send_response(404)
-            self.end_headers()
+        if not _check_token(self.headers.get("X-CSRF-Token", "")):
+            self._send_json({"error": "invalid CSRF token"}, status=403)
             return
         if (not ALLOW_REMOTE_INSTANCE_CONTROL
                 and self.client_address[0] not in ("127.0.0.1", "::1")):
-            self._send_json({"error": "instance management is localhost-only"}, status=403)
+            self._send_json({"error": "management is localhost-only"}, status=403)
             return
         try:
             length = int(self.headers.get("Content-Length", 0) or 0)
             if length < 0 or length > MAX_BODY_BYTES:
                 raise ValueError("request body too large")
             payload = json.loads(self.rfile.read(length) or b"{}")
-            name = str(payload.get("name", "")).strip()
-            if not name:
-                raise ValueError("name is required")
-            if self.path == "/api/instances/create":
-                result = create_instance(name)
-            else:
-                destroy_instance(name)
-                result = {"ok": True}
-            self._send_json(result)
+            if not isinstance(payload, dict):
+                raise ValueError("invalid payload")
+            if self.path in ("/api/instances/create", "/api/instances/destroy"):
+                name = str(payload.get("name", "")).strip()
+                if not name:
+                    raise ValueError("name is required")
+                if self.path == "/api/instances/create":
+                    result = create_instance(name)
+                else:
+                    destroy_instance(name)
+                    result = {"ok": True}
+                self._send_json(result)
+                return
+
+            parts = [unquote(p) for p in self.path.strip("/").split("/")]
+            if len(parts) not in (3, 4) or parts[:2] != ["api", "orchestrator"]:
+                self.send_response(404)
+                self.end_headers()
+                return
+            name = parts[2]
+            state_dir = _target_state_dir(name)
+            if not state_dir:
+                self._send_json({"error": "unknown instance"}, status=404)
+                return
+            if len(parts) == 4:
+                if parts[3] != "clear":
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                orchestrator_settings.clear(state_dir)
+                self._send_json({"ok": True, "summary": orchestrator_settings.summary(
+                    state_dir, allow_env=False)})
+                return
+            _, err = orchestrator_settings.save(
+                state_dir,
+                endpoint=payload.get("endpoint", ""),
+                report_key=payload.get("report_key", ""),
+                control_key=payload.get("control_key", ""),
+                interval=payload.get("interval", orchestrator_settings.DEFAULT_INTERVAL),
+                ca=payload.get("ca", ""),
+                clear_control_key=bool(payload.get("clear_control_key")),
+                allow_env=False,
+            )
+            summary = orchestrator_settings.summary(state_dir, allow_env=False)
+            if err:
+                self._send_json({"error": err, "summary": summary}, status=400)
+                return
+            self._send_json({"ok": True, "summary": summary})
         except Exception as e:
             self._send_json({"error": str(e)}, status=400)
-
-    def _send_json(self, obj, status=200):
-        body = json.dumps(obj).encode()
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
 
 
 def main():

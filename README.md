@@ -654,6 +654,42 @@ The old `AIPORT_BACKEND=auto|rknn|onnx` name is still accepted (`onnx` = `cpu`).
 `AIPORT_ORT_PROVIDER` is `auto` by default (Core ML when onnxruntime offers it, else
 CPU); `cpu` forces CPU and `coreml` requests Core ML (CPU with a warning if absent).
 
+## diy-orchestrator
+
+A diy-port instance can report to a diy-orchestrator and accept its typed
+control actions. The reporter is a separate `stage6_orchestrator` child; it
+starts automatically and idles until configured.
+
+Configure it in either of two ways:
+
+1. The web UI on `127.0.0.1:8090`, under **diy-orchestrator**. Pick the
+   instance, enter the endpoint and keys, and save. The form writes
+   `<state-dir>/orchestrator.json` at mode `0600`; the reporter reloads it on
+   its next cycle, so no restart is needed. Keys are never sent back to the
+   browser; leave a key blank to keep the current one.
+2. The instance environment: `DIY_ORCHESTRATOR_ENDPOINT`,
+   `DIY_ORCHESTRATOR_KEY`, optional `DIY_ORCHESTRATOR_CONTROL_KEY`,
+   `DIY_ORCHESTRATOR_INTERVAL` (default 30) and `DIY_ORCHESTRATOR_CA`. The
+   quick installer served by the orchestrator writes
+   `/etc/diy-port/orchestrator.env` for the unit. The saved file takes
+   precedence; the environment is the fallback after the file is cleared.
+   `DIY_ORCHESTRATOR=0` disables the reporter child.
+
+The report carries host CPU/GPU/NPU/memory/temperature/storage, adoption and
+console state, and one entity per camera and stream. `avclient.py` writes
+`runtime.json` in the instance state directory every 5 seconds; a missing or
+older-than-30-second snapshot is treated as stale and its camera data is
+omitted. The control loop implements `instance.create`, `instance.restart`,
+`instance.rename`, `instance.destroy` and `instance.list`. Restart, rename and
+destroy only act on the instance that owns the key; rename is refused while a
+camera is paired; create returns a warning that the new instance needs its own
+orchestrator project and key. The current instance's restart/rename/destroy
+result is posted before the action that restarts or tears down this process.
+
+The web UI is loopback-only by default. `AIPORT_WEBUI_ALLOW_REMOTE=1` permits a
+non-loopback bind; it has no TLS or login, so use an SSH tunnel rather than
+exposing it. The new settings form is CSRF-protected with a per-page token.
+
 ## Verification
 
 - Unit suite (no hardware required):

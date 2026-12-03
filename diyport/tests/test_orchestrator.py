@@ -31,7 +31,8 @@ def runtime(now, online=True):
             "cam-1": {
                 "online": online, "fps": 30, "inference_ms": 38, "frames": 100,
                 "analysed": 50, "skipped": 50, "width": 1920, "height": 1080,
-                "codec": "h264", "last_frame_age": 1.0 if online else 40.0,
+                "codec": "h264", "ip": "192.0.2.61",
+                "last_frame_age": 1.0 if online else 40.0,
             },
         },
     }
@@ -72,6 +73,9 @@ class TestPayload(unittest.TestCase):
         kinds = [e["kind"] for e in report["entities"]]
         self.assertEqual(kinds.count("camera"), 1)
         self.assertEqual(kinds.count("stream"), 1)
+        camera = [e for e in report["entities"] if e["kind"] == "camera"][0]
+        states = {s["key"]: s["value"] for s in camera["states"]}
+        self.assertEqual(states["ip"], "192.0.2.61")
         self.assertEqual(report["capabilities"], control.CAPABILITIES)
 
     def test_offline_camera_degrades(self):
@@ -79,7 +83,9 @@ class TestPayload(unittest.TestCase):
         self.assertEqual(report["instance"]["health"], "degraded")
         camera = [e for e in report["entities"] if e["kind"] == "camera"][0]
         self.assertEqual(camera["health"], "error")
-        self.assertIn("offline", {s["key"] for s in camera["states"]})
+        states = {s["key"]: s["value"] for s in camera["states"]}
+        self.assertIn("offline", states)
+        self.assertEqual(states["ip"], "192.0.2.61")
 
     def test_missing_runtime_is_error_when_not_adopted(self):
         report = self.build(None, adopted=False)

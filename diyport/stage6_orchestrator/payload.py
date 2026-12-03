@@ -102,6 +102,9 @@ def _camera_entities(cameras):
         states = []
         if width and height:
             states.append(_state("stream", "Stream", f"{int(width)}x{int(height)}", "info"))
+        ip = cam.get("ip")
+        if isinstance(ip, str) and ip:
+            states.append(_state("ip", "IP", ip, "info"))
         if not online:
             age = _num(cam.get("last_frame_age"))
             states.append(_state("offline", "Offline",

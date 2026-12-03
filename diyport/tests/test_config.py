@@ -71,7 +71,7 @@ class TestBsdFallbacks(unittest.TestCase):
     from `route`, `networksetup` and `ifconfig` instead (stubbed here)."""
 
     IFCONFIG = ("en0: flags=8863<UP,BROADCAST,RUNNING> mtu 1500\n"
-                "\tether c8:89:f3:d4:c3:cd\n"
+                "\tether 02:11:22:33:44:55\n"
                 "\tinet6 fe80::1%en0 prefixlen 64 scopeid 0xe\n"
                 "\tinet 192.0.2.10 netmask 0xffffff00 broadcast 192.0.2.255\n")
 
@@ -87,17 +87,17 @@ class TestBsdFallbacks(unittest.TestCase):
 
     def test_mac_prefers_networksetup(self):
         # macOS masks ifconfig's ether as 02:00:00:00:00:00 for most processes.
-        masked = self.IFCONFIG.replace("c8:89:f3:d4:c3:cd", "02:00:00:00:00:00")
-        ns = "Ethernet Address: c8:89:f3:d4:c3:cd (Device: en0)\n"
+        masked = self.IFCONFIG.replace("02:11:22:33:44:55", "02:00:00:00:00:00")
+        ns = "Ethernet Address: 02:11:22:33:44:55 (Device: en0)\n"
         with mock.patch("config._run", self._outputs(networksetup=ns, ifconfig=masked)):
-            self.assertEqual(config._iface_mac("nosuchif0"), "C889F3D4C3CD")
+            self.assertEqual(config._iface_mac("nosuchif0"), "021122334455")
 
     def test_mac_from_ifconfig(self):
         with mock.patch("config._run", self._outputs(ifconfig=self.IFCONFIG)):
-            self.assertEqual(config._iface_mac("nosuchif0"), "C889F3D4C3CD")
+            self.assertEqual(config._iface_mac("nosuchif0"), "021122334455")
 
     def test_masked_mac_is_unknown(self):
-        masked = self.IFCONFIG.replace("c8:89:f3:d4:c3:cd", "02:00:00:00:00:00")
+        masked = self.IFCONFIG.replace("02:11:22:33:44:55", "02:00:00:00:00:00")
         with mock.patch("config._run", self._outputs(ifconfig=masked)):
             self.assertEqual(config._iface_mac("nosuchif0"), "")
 

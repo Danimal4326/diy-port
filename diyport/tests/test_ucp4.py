@@ -132,7 +132,7 @@ class TestPinnedGetInfo(unittest.TestCase):
 
     DEVICE = {"mac_nosep": "fcecda000001", "type": "UVC AI Port", "version": "5.1.12.67",
               "guid": "5c2659d4-48f3-16c4-ed83-2fefbad37066", "device_id": "d",
-              "ip": "10.0.0.1"}
+              "ip": "192.0.2.1"}
 
     def setUp(self):
         self._orig = ucp4_client.STATE_DIR

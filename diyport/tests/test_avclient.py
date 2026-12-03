@@ -2302,8 +2302,8 @@ class TestSnapshotUpload(Base):
         self.addCleanup(lambda: setattr(av.requests, "post", self._orig_post))
 
     INFO = {"mac_nosep": "X", "type": "UVC AI Port", "sysid_hex": "0xa5f1",
-            "console_host": "10.10.10.5"}
-    URI = "https://10.10.10.5:6666/internal/camera-upload/01234567-89ab-cdef-0123-456789abcdef"
+            "console_host": "198.51.100.5"}
+    URI = "https://198.51.100.5:6666/internal/camera-upload/01234567-89ab-cdef-0123-456789abcdef"
 
     def setUp(self):
         super().setUp()
@@ -2363,13 +2363,13 @@ class TestSnapshotUpload(Base):
         av._record_snapshot_filename("full.jpg", "AAA", kind="fullfov")
         slug = "01234567-89ab-cdef-0123-456789abcdef"
         bad = [
-            f"http://10.10.10.5:6666/internal/camera-upload/{slug}",
-            f"https://10.10.10.6:6666/internal/camera-upload/{slug}",
-            f"https://10.10.10.5:443/internal/camera-upload/{slug}",
-            f"https://10.10.10.5:6666/internal/update/{slug}",
-            f"https://user:pass@10.10.10.5:6666/internal/camera-upload/{slug}",
-            f"https://10.10.10.5:6666/internal/camera-upload/{slug}?x=1",
-            "https://10.10.10.5:6666/internal/camera-upload/short",
+            f"http://198.51.100.5:6666/internal/camera-upload/{slug}",
+            f"https://198.51.100.6:6666/internal/camera-upload/{slug}",
+            f"https://198.51.100.5:443/internal/camera-upload/{slug}",
+            f"https://198.51.100.5:6666/internal/update/{slug}",
+            f"https://user:pass@198.51.100.5:6666/internal/camera-upload/{slug}",
+            f"https://198.51.100.5:6666/internal/camera-upload/{slug}?x=1",
+            "https://198.51.100.5:6666/internal/camera-upload/short",
         ]
         for uri in bad:
             with self.subTest(uri=uri):
@@ -2380,7 +2380,7 @@ class TestSnapshotUpload(Base):
         self._with_stream("AAA")
         av._active_streams["AAA"] = object()
         av._latest_frame_time["AAA"] = (1, int((time.monotonic() - 10) * 1000))
-        uri = "https://10.10.10.5:7444/internal/camera-upload/abcdefgh12345678"
+        uri = "https://198.51.100.5:7444/internal/camera-upload/abcdefgh12345678"
         av._upload_snapshot(uri, self.INFO, None, "snapshot", "AAA")
         self.assertEqual(self.posted, [])
 
@@ -2388,7 +2388,7 @@ class TestSnapshotUpload(Base):
         self._with_stream("AAA")
         av._active_streams["AAA"] = object()
         av._latest_frame_time["AAA"] = (1, int(time.monotonic() * 1000))
-        uri = "https://10.10.10.5:7444/internal/camera-upload/abcdefgh12345678"
+        uri = "https://198.51.100.5:7444/internal/camera-upload/abcdefgh12345678"
         av._upload_snapshot(uri, self.INFO, None, "snapshot", "AAA")
         self.assertEqual(len(self.posted), 1)
 
@@ -2398,7 +2398,7 @@ class TestSnapshotUpload(Base):
         av._latest_frame_time["AAA"] = (1, int(time.monotonic() * 1000))
         av._live_snapshot_slots.acquire()
         av._live_snapshot_slots.acquire()
-        uri = "https://10.10.10.5:7444/internal/camera-upload/abcdefgh12345678"
+        uri = "https://198.51.100.5:7444/internal/camera-upload/abcdefgh12345678"
         av._upload_snapshot(uri, self.INFO, None, "snapshot", "AAA")
         self.assertEqual(self.posted, [])
 
@@ -2918,7 +2918,7 @@ class TestStreamPoints(Base):
 
     def stream(self, dev, streaming=True, w=1920, h=1080, fps=30):
         sent = self.call("UiStreamControl", {"deviceID": dev, "streaming": streaming,
-                                             "ip": "10.0.0.1", "port": "7447", "uri": "abc",
+                                             "ip": "192.0.2.1", "port": "7447", "uri": "abc",
                                              "width": w, "height": h, "fps": fps})
         return sent[0][1]
 
@@ -3045,11 +3045,11 @@ class TestStreamReuse(Base):
 
     def test_same_source_keeps_existing_pull(self):
         av._active_streams["D"] = self._Proc()
-        av._stream_source["D"] = ("10.0.0.1", "7447", "abc",
-                                  "rtsp://10.0.0.1:7447/abc", 1920, 1080)
+        av._stream_source["D"] = ("192.0.2.1", "7447", "abc",
+                                  "rtsp://192.0.2.1:7447/abc", 1920, 1080)
         with mock.patch.object(av, "_stop_stream") as stop, \
                 mock.patch.object(av, "_probe_stream") as probe:
-            av._start_stream("D", "10.0.0.1", "7447", "abc", 1920, 1080)
+            av._start_stream("D", "192.0.2.1", "7447", "abc", 1920, 1080)
         stop.assert_not_called()
         probe.assert_not_called()
 
@@ -3070,13 +3070,13 @@ class TestFirmwareUpdate(unittest.TestCase):
     def test_parse_path_form(self):
         self.assertEqual(
             av._version_from_update_uri(
-                "https://10.0.0.1:7444/internal/update/aiport/uvc/firmware/5.2.0/FCECDA000001"),
+                "https://192.0.2.1:7444/internal/update/aiport/uvc/firmware/5.2.0/FCECDA000001"),
             "5.2.0")
 
     def test_parse_query_form(self):
         self.assertEqual(
             av._version_from_update_uri(
-                "https://10.0.0.1:7444/internal/update?platform=aiport&product=uvc"
+                "https://192.0.2.1:7444/internal/update?platform=aiport&product=uvc"
                 "&updateType=firmware&version=5.2.0&mac=FCECDA000001"),
             "5.2.0")
 

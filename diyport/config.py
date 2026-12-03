@@ -200,7 +200,7 @@ def _iface_mac(iface):
             return f.read().strip().upper().replace(":", "")
     except OSError:
         pass
-    # macOS masks `ifconfig` ether as 02:00:00:00:00:00 for most processes; networksetup doesn't.
+    # macOS masks `ifconfig` ether as a zeroed MAC for most processes; networksetup doesn't.
     out = _run(["networksetup", "-getmacaddress", iface]).split()
     mac = out[2] if len(out) > 2 and out[:2] == ["Ethernet", "Address:"] else ""
     mac = mac or _ifconfig_field(iface, "ether")

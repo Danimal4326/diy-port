@@ -224,7 +224,7 @@ class TestDestination(unittest.TestCase):
         self.assertNotIn("0:a:0", cmd)
 
 
-def _settings(channel, name, dest="tcp://10.0.0.1:7550?retryInterval=1&connectTimeout=5"):
+def _settings(channel, name, dest="tcp://192.0.2.1:7550?retryInterval=1&connectTimeout=5"):
     return {channel: {"avSerializer": {"type": "extendedFlv",
                                        "parameters": {"streamName": name},
                                        "destinations": [dest]}, "type": "h264"}}

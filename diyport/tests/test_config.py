@@ -107,7 +107,7 @@ class TestBsdFallbacks(unittest.TestCase):
             self.assertEqual(config._iface_ip("en0"), "192.0.2.10")
 
     def test_busybox_inet_addr_rejected(self):
-        busybox = "eth0  Link encap:Ethernet\n  inet addr:10.0.0.5  Bcast:10.0.0.255\n"
+        busybox = "eth0  Link encap:Ethernet\n  inet addr:192.0.2.5  Bcast:192.0.2.255\n"
         with mock.patch("config.subprocess.run", side_effect=OSError), \
                 mock.patch("config._run", self._outputs(ifconfig=busybox)):
             self.assertIsNone(config._iface_ip("eth0"))
@@ -181,16 +181,16 @@ class TestLoadConfig(unittest.TestCase):
         # Container-friendly override: env must beat a mounted cfg value, and a
         # blank env var must not clobber it.
         with tempfile.NamedTemporaryFile("w", suffix=".cfg", delete=False) as f:
-            f.write("[console]\nhost = 10.0.0.1\n[identity]\nhostname = fromfile\n")
+            f.write("[console]\nhost = 192.0.2.1\n[identity]\nhostname = fromfile\n")
             path = f.name
         saved = os.environ.get("AIPORT_CONSOLE_HOST")
         self.addCleanup(lambda: os.environ.__setitem__("AIPORT_CONSOLE_HOST", saved)
                         if saved is not None else os.environ.pop("AIPORT_CONSOLE_HOST", None))
         try:
-            os.environ["AIPORT_CONSOLE_HOST"] = "10.9.9.9"
+            os.environ["AIPORT_CONSOLE_HOST"] = "203.0.113.9"
             os.environ["AIPORT_HOSTNAME"] = ""  # blank -> file wins
             cfg = config.load_config(path)
-            self.assertEqual(cfg["host"], "10.9.9.9")
+            self.assertEqual(cfg["host"], "203.0.113.9")
             self.assertEqual(cfg["hostname"], "fromfile")
         finally:
             os.environ.pop("AIPORT_HOSTNAME", None)
@@ -292,8 +292,8 @@ class TestRedact(unittest.TestCase):
     def test_new_password_and_query_credentials(self):
         for line in (
             "payload={'newPassword': 'P@ssw0rd!'}",
-            "rtsp://10.0.0.9/live?username=admin&password=S3cret",
-            "rtsp://admin:p@ssw0rd@10.0.0.9/live",
+            "rtsp://192.0.2.9/live?username=admin&password=S3cret",
+            "rtsp://admin:p@ssw0rd@192.0.2.9/live",
         ):
             out = config.redact(line)
             self.assertNotIn("P@ssw0rd", out)
@@ -302,7 +302,7 @@ class TestRedact(unittest.TestCase):
 
     def test_leaves_ordinary_text(self):
         for line in ("connecting to wss://192.0.2.2:7442/ with headers={'X-Ident': 'fc'}",
-                     "starting merged RTSP pull for deviceID=D: rtsp://10.0.0.1:7447/abc"):
+                     "starting merged RTSP pull for deviceID=D: rtsp://192.0.2.1:7447/abc"):
             self.assertEqual(config.redact(line), line)
 
     def test_filter_rewrites_record(self):

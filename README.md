@@ -426,7 +426,7 @@ The default backend is Coral (`AIPORT_ACCEL=edgetpu`); set `AIPORT_ACCEL=cpu`
 or `none` to build a CPU image instead, or `openvino` for an Intel GPU (and
 uncomment its `devices:` in `docker/docker-compose.yml`). Device identity and state persist in the
 `aiport-data` volume. The trade-off: the AI Port lives on the Docker subnet
-(default `172.30.10.0/24`), so only that host can reach it. See
+(default `192.0.2.0/24`), so only that host can reach it. See
 [`docker/README.md`](docker/README.md).
 
 ### Manual install

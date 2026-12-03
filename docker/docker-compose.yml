@@ -46,7 +46,7 @@ services:
     shm_size: 256m  # per-camera snapshot JPEGs live in /dev/shm
     networks:
       aiport:
-        ipv4_address: ${AIPORT_IP:-172.30.10.10}
+        ipv4_address: ${AIPORT_IP:-192.0.2.10}
 
 networks:
   aiport:
@@ -57,7 +57,7 @@ networks:
       com.docker.network.bridge.name: ${AIPORT_BRIDGE_NAME:-br1}
     ipam:
       config:
-        - subnet: ${AIPORT_SUBNET:-172.30.10.0/24}
+        - subnet: ${AIPORT_SUBNET:-192.0.2.0/24}
 
 volumes:
   aiport-data:

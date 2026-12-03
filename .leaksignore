@@ -1,6 +1,3 @@
-# Pre-existing documentation examples, verified not lab identifiers.
-# The regexes use escapes/dots so this file itself carries no literal address.
-path:README.md
-allow:172\.30\.10\.0
-path:diyport/config.py
-allow:02.00.00.00.00.00
+# Synthetic MAC fixtures in the unit tests; verified not device identities.
+path:diyport/tests/*
+allow:([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}

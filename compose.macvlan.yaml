@@ -32,7 +32,7 @@ services:
     networks:
       lan:
         ipv4_address: 192.0.2.230   # <placeholder> -- a real free LAN address
-        mac_address: "FC:EC:DA:00:00:01"
+        mac_address: "${AIPORT_MAC:?set AIPORT_MAC}"
 
   # Second instance: copy the block above and change container_name, AIPORT_MAC,
   # mac_address and ipv4_address (all unique).

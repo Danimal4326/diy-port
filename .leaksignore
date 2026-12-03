@@ -1,3 +1,7 @@
 # Synthetic MAC fixtures in the unit tests; verified not device identities.
 path:diyport/tests/*
 allow:([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}
+
+# Historical README example in the unpushed range; a Docker subnet, not a lab identifier.
+path:README.md
+allow:172\.30\.10\.0

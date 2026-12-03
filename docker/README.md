@@ -50,7 +50,7 @@ For a dedicated LAN IP per container (or several instances on one host), use
 Then adopt "AI Port" in Protect and pair a camera to it, exactly as on a board.
 
 `run-smoke-test.sh` builds the CPU image (`ACCEL=cpu`), starts it on host
-networking, and checks all four components are alive - no console or camera
+networking, and checks every component is alive - no console or camera
 required:
 
 ```bash
@@ -312,14 +312,14 @@ a Protect console.
 
 Confirmed on x86_64:
 - `docker build` succeeds (CPU); the sha-pinned model downloads and verifies.
-- Host-network smoke test: all four components come up, discovery answers real
+- Host-network smoke test: all components come up, discovery answers real
   console probes on the LAN, and the control API binds `:443`.
 - `onnxruntime` inference on a still image: 3 person + 1 vehicle on `bus.jpg`.
 
 Confirmed on a real Raspberry Pi 4 Model B (Debian 13, aarch64, 2026-10-11),
 container on host networking:
 - `docker build` succeeds on arm64 (~9 min cold; `onnxruntime` 1.31.0 aarch64).
-- Host-network smoke test PASS: all four components, `:443` bound, and discovery
+- Host-network smoke test PASS: all components, `:443` bound, and discovery
   answered real console probes on the LAN.
 - In-container inference: 3 person + 1 vehicle on `bus.jpg`, ~368 ms/frame.
 - **Live end to end**: adopted by a real UNVR (controller 7.3.70), the console's

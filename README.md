@@ -754,9 +754,9 @@ Release history: [docs/changelog.md](docs/changelog.md).
 <details>
 <summary><b>Troubleshooting / operational notes</b></summary>
 
-**A partial restart leaves stale connections.** Restart the full four-process
-stack (discovery, adopt HTTP, ucp4, avclient). `run_all.py` starts all four
-together.
+**A partial restart leaves stale connections.** Restart the full stack
+(discovery, adopt HTTP, ucp4, avclient, orchestrator reporter). `run_all.py`
+starts them all together.
 
 **`pkill -f 'run_all.py'` kills itself.** Use the bracket trick, and kill
 orphaned ffmpeg children too:

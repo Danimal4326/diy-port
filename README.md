@@ -666,7 +666,8 @@ Configure it in either of two ways:
    instance, enter the endpoint and keys, and save. The form writes
    `<state-dir>/orchestrator.json` at mode `0600`; the reporter reloads it on
    its next cycle, so no restart is needed. Keys are never sent back to the
-   browser; leave a key blank to keep the current one.
+   browser; leave a key blank to keep the current one. The endpoint may be
+   `http://` or `https://`; plain HTTP sends the key in the clear.
 2. The instance environment: `DIY_ORCHESTRATOR_ENDPOINT`,
    `DIY_ORCHESTRATOR_KEY`, optional `DIY_ORCHESTRATOR_CONTROL_KEY`,
    `DIY_ORCHESTRATOR_INTERVAL` (default 30) and `DIY_ORCHESTRATOR_CA`. The

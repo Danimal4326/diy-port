@@ -102,6 +102,16 @@ class TestClientConfig(unittest.TestCase):
         with self.assertRaises(ValueError):
             client.validate_url("https://orch.example/api/v1/report?x=1")
 
+    def test_url_accepts_plain_http_off_loopback(self):
+        client.validate_url("http://orch.example:8080/api/v1/report")
+        client.validate_url("http://192.0.2.10:8080/api/v1/report")
+
+    def test_url_rejects_other_schemes_and_missing_hosts(self):
+        for bad in ("", "orch.example/api/v1/report", "ftp://orch.example/x",
+                    "http:///api/v1/report"):
+            with self.assertRaises(ValueError):
+                client.validate_url(bad)
+
 
 class TestSettings(unittest.TestCase):
     def setUp(self):

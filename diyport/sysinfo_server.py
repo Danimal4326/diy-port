@@ -344,7 +344,11 @@ class Handler(BaseHTTPRequestHandler):
             # Hide physical-mode instances (permanent, systemd-managed): no misleading "Tear down" button.
             self._send_json([i for i in list_instances() if i.get("mode") != "physical"])
         elif self.path == "/api/orchestrator":
-            self._send_json(orchestrator_targets())
+            # The browser needs the status, not local state paths or addresses.
+            self._send_json([
+                {k: v for k, v in item.items() if k not in ("state_dir", "ip")}
+                for item in orchestrator_targets()
+            ])
         else:
             self.send_response(404)
             self.end_headers()

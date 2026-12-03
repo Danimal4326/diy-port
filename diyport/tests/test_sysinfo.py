@@ -88,7 +88,7 @@ class TestSettingsHTTP(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.d = self.tmp.name
-        self.target = {"name": "main", "state_dir": self.d}
+        self.target = {"name": "main", "state_dir": self.d, "ip": "192.0.2.10"}
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), sysinfo_server.Handler)
         self.server.daemon_threads = True
         self.patch = mock.patch.object(sysinfo_server, "orchestrator_targets",
@@ -103,6 +103,13 @@ class TestSettingsHTTP(unittest.TestCase):
         self.server.shutdown()
         self.server.server_close()
         self.thread.join(timeout=2)
+
+    def test_status_hides_local_paths_and_addresses(self):
+        with request.urlopen(self.base + "/api/orchestrator", timeout=5) as r:
+            data = json.load(r)
+        blob = json.dumps(data)
+        self.assertNotIn("state_dir", blob)
+        self.assertNotIn("192.0.2.10", blob)
 
     def test_page_and_save_require_csrf(self):
         with request.urlopen(self.base + "/", timeout=5) as r:

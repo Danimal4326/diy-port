@@ -15,6 +15,7 @@ for _path in (_ROOT, os.path.join(_ROOT, "stage6_orchestrator")):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
+import client  # noqa: E402
 import control  # noqa: E402
 import payload  # noqa: E402
 import settings  # noqa: E402
@@ -92,6 +93,14 @@ class TestPayload(unittest.TestCase):
         report = self.build(runtime(old))
         self.assertEqual(report["entities"], [])
         self.assertNotIn("cameras.total", {m["key"] for m in report["metrics"]})
+
+
+class TestClientConfig(unittest.TestCase):
+    def test_url_rejects_credentials_and_queries(self):
+        with self.assertRaises(ValueError):
+            client.validate_url("https://" + "u:p" + "@orch.example/api/v1/report")
+        with self.assertRaises(ValueError):
+            client.validate_url("https://orch.example/api/v1/report?x=1")
 
 
 class TestSettings(unittest.TestCase):

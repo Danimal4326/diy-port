@@ -55,7 +55,7 @@ if [ "$fail" -eq 0 ]; then
 import glob
 import sys
 
-want = ["discovery.py", "http_api.py", "ucp4_client.py", "avclient.py"]
+want = ["discovery.py", "http_api.py", "ucp4_client.py", "avclient.py", "reporter.py"]
 alive = {w: 0 for w in want}
 for p in glob.glob("/proc/[0-9]*/cmdline"):
     try:
@@ -69,16 +69,16 @@ print("components alive:", alive)
 sys.exit(0 if all(alive[w] for w in want) else 1)
 PY
     then
-        echo "components: all four running"
+        echo "components: all requested components running"
     else
-        echo "FAIL: not all four components are running" >&2
+        echo "FAIL: not all requested components are running" >&2
         fail=1
     fi
 fi
 
 # Startup markers from run_all, the beacon and the control API.
-for marker in "Started 4 components" "discovery probes" "HTTPS control API listening"; do
-    if grep -q "$marker" "$LOG"; then
+for marker in "Started [0-9]+ components" "discovery probes" "HTTPS control API listening"; do
+    if grep -Eq "$marker" "$LOG"; then
         echo "log marker OK: $marker"
     else
         echo "FAIL: missing log marker: $marker" >&2
@@ -95,7 +95,7 @@ else
 fi
 
 if [ "$fail" -eq 0 ]; then
-    echo "PASS: built; all four components up; discovery + control API listening"
+    echo "PASS: built; all components up; discovery + control API listening"
 else
     echo "FAILED -- see logs above" >&2
 fi

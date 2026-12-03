@@ -396,19 +396,19 @@ best-scoring frame; `..._fullfov.jpg` names get the whole frame.
    `UiStreamControl`, and detection events start flowing.
 5. **Un-adopt.** `ResetToDefaults` clears `adopt_state.json`; everything drops back to 1.
 
-All four processes are started together by [run_all.py](../diyport/run_all.py) and
+All five processes are started together by [run_all.py](../diyport/run_all.py) and
 share the state dir (`--state-dir`):
 
 | File | Written by | Read by |
 |------|------------|---------|
-| `adopt_state.json` | `http_api.py` (adopt), `avclient.py` (clear on reset) | all four |
+| `adopt_state.json` | `http_api.py` (adopt), `avclient.py` (clear on reset) | all stages |
 | `server.crt` / `server.key` | `http_api.py` (first run) | HTTPS server; mTLS client cert for both WebSockets and uploads |
 | firmware pin (`fw_version.json`) | `avclient.py` on `UpdateFirmwareRequest` | everything that reports a version |
 | `device_name` | `avclient.py` on `ChangeDeviceSettings` | discovery, hello |
 | `<stream dir>/<deviceID>.jpg` (RAM) | ffmpeg in `avclient.py` | snapshot endpoints and uploads |
 | `facedb/known.db` | `avclient.py` | (inspection only) |
 
-Restart all four together: a partial restart leaves stale connections.
+Restart them all together: a partial restart leaves stale connections.
 
 ## Identity rules
 

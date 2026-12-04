@@ -78,6 +78,24 @@ def _host_metrics(host):
     return out
 
 
+COUNTER_TYPES = ("person", "vehicle", "animal", "face", "licensePlate")
+
+
+def _camera_totals(cameras):
+    """(detections, plates_read, faces_matched) summed across every camera."""
+    detections = plates = faces = 0
+    for cam in cameras.values():
+        if not isinstance(cam, dict):
+            continue
+        counts = cam.get("detections")
+        if isinstance(counts, dict):
+            detections += sum(
+                int(v) for v in (_num(counts.get(t)) for t in COUNTER_TYPES) if v is not None)
+        plates += int(_num(cam.get("plates_read")) or 0)
+        faces += int(_num(cam.get("faces_matched")) or 0)
+    return detections, plates, faces
+
+
 def _camera_entities(cameras):
     entities = []
     for device_id in sorted(cameras):
@@ -95,6 +113,23 @@ def _camera_entities(cameras):
         for key, label in (("frames", "Frames (1m)"), ("analysed", "Analysed (1m)"),
                            ("skipped", "Skipped (1m)")):
             value = _num(cam.get(key))
+            if value is not None:
+                metrics.append(_metric(key, label, "count", int(value)))
+        counts = cam.get("detections")
+        if isinstance(counts, dict):
+            for object_type, key, label in (
+                    ("person", "detections.person", "Person detections"),
+                    ("vehicle", "detections.vehicle", "Vehicle detections"),
+                    ("animal", "detections.animal", "Animal detections"),
+                    ("face", "detections.face", "Face detections"),
+                    ("licensePlate", "detections.license_plate",
+                     "License plate detections")):
+                value = _num(counts.get(object_type))
+                if value is not None:
+                    metrics.append(_metric(key, label, "count", int(value)))
+        for field, key, label in (("plates_read", "plates.read", "License plates read"),
+                                  ("faces_matched", "faces.matched", "Faces matched")):
+            value = _num(cam.get(field))
             if value is not None:
                 metrics.append(_metric(key, label, "count", int(value)))
         width = _num(cam.get("width"))
@@ -141,7 +176,7 @@ def _camera_entities(cameras):
 
 
 def build_report(*, runtime, host, identity, adopted, console, capabilities,
-                 started_epoch, now=None):
+                 started_epoch, now=None, outage=None):
     now = now or datetime.now(timezone.utc)
     fresh = runtime_fresh(runtime, now)
     cameras = runtime.get("cameras") if isinstance(runtime, dict) else {}
@@ -165,6 +200,13 @@ def build_report(*, runtime, host, identity, adopted, console, capabilities,
             _metric("cameras.online", "Cameras online", "count", online),
             _metric("cameras.total", "Cameras total", "count", total),
         ])
+    if fresh and total:
+        detections, plates, faces = _camera_totals(cameras)
+        metrics.extend([
+            _metric("detections.total", "Detections (since start)", "count", detections),
+            _metric("plates.read", "License plates read", "count", plates),
+            _metric("faces.matched", "Faces matched", "count", faces),
+        ])
 
     uptime = 0
     if started_epoch:
@@ -177,7 +219,7 @@ def build_report(*, runtime, host, identity, adopted, console, capabilities,
     else:
         runtime_state = _state("runtime", "Runtime", "missing", "warn")
 
-    return {
+    report = {
         "schema": SCHEMA,
         "collected_at": now.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
         "kind": KIND,
@@ -201,3 +243,6 @@ def build_report(*, runtime, host, identity, adopted, console, capabilities,
         "entities": _camera_entities(cameras) if fresh else [],
         "capabilities": list(capabilities or []),
     }
+    if outage:
+        report["outage"] = outage
+    return report

@@ -141,7 +141,7 @@ def _camera_entities(cameras):
 
 
 def build_report(*, runtime, host, identity, adopted, console, capabilities,
-                 started_epoch, now=None):
+                 started_epoch, now=None, outage=None):
     now = now or datetime.now(timezone.utc)
     fresh = runtime_fresh(runtime, now)
     cameras = runtime.get("cameras") if isinstance(runtime, dict) else {}
@@ -177,7 +177,7 @@ def build_report(*, runtime, host, identity, adopted, console, capabilities,
     else:
         runtime_state = _state("runtime", "Runtime", "missing", "warn")
 
-    return {
+    report = {
         "schema": SCHEMA,
         "collected_at": now.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
         "kind": KIND,
@@ -201,3 +201,6 @@ def build_report(*, runtime, host, identity, adopted, console, capabilities,
         "entities": _camera_entities(cameras) if fresh else [],
         "capabilities": list(capabilities or []),
     }
+    if outage:
+        report["outage"] = outage
+    return report

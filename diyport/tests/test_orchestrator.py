@@ -50,14 +50,14 @@ class TestPayload(unittest.TestCase):
     def setUp(self):
         self.now = datetime.now(timezone.utc)
 
-    def build(self, rt=None, adopted=True):
+    def build(self, rt=None, adopted=True, outage=None):
         return payload.build_report(
             runtime=rt, host=host(),
             identity={"id": "dev", "name": "AI Port", "address": "192.0.2.10",
                       "version": "5.1.12.67"},
             adopted=adopted, console="console.example",
             capabilities=control.CAPABILITIES,
-            started_epoch=self.now.timestamp() - 60, now=self.now)
+            started_epoch=self.now.timestamp() - 60, now=self.now, outage=outage)
 
     def test_ok_report(self):
         report = self.build(runtime(self.now))
@@ -77,6 +77,12 @@ class TestPayload(unittest.TestCase):
         states = {s["key"]: s["value"] for s in camera["states"]}
         self.assertEqual(states["ip"], "192.0.2.61")
         self.assertEqual(report["capabilities"], control.CAPABILITIES)
+
+    def test_outage_summary_is_included(self):
+        outage = {"start": "2026-12-04T06:00:00Z", "end": "2026-12-04T10:00:00Z",
+                  "failures": 12, "last_error": "connection refused", "restarted": True}
+        report = self.build(runtime(self.now), outage=outage)
+        self.assertEqual(report["outage"], outage)
 
     def test_offline_camera_degrades(self):
         report = self.build(runtime(self.now, online=False))

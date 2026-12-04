@@ -35,6 +35,7 @@ INSTANCE_MANAGER = os.path.join(HERE, "instance_manager.py")
 _ORCH_DIR = os.path.join(HERE, "stage6_orchestrator")
 if _ORCH_DIR not in sys.path:
     sys.path.insert(0, _ORCH_DIR)
+import client as orchestrator_client  # noqa: E402
 import config  # noqa: E402
 import settings as orchestrator_settings  # noqa: E402
 
@@ -325,14 +326,17 @@ def _runtime_age(runtime):
     return max(0.0, age)
 
 
-def _camera_list(cameras):
+def _camera_list(cameras, names=None):
+    names = names if isinstance(names, dict) else {}
     out = []
     for device_id in sorted(cameras):
         cam = cameras.get(device_id)
         if not isinstance(cam, dict):
             continue
+        name = names.get(orchestrator_client.normalize_mac(device_id))
         out.append({
             "id": device_id,
+            "name": name if isinstance(name, str) else "",
             "online": bool(cam.get("online")),
             "fps": cam.get("fps"),
             "inference_ms": cam.get("inference_ms"),
@@ -353,6 +357,10 @@ def _instance_status(inst):
         cameras = {}
     online = sum(1 for cam in cameras.values()
                  if isinstance(cam, dict) and cam.get("online"))
+    last = orchestrator_settings.read_status(state_dir) if state_dir else {}
+    raw_names = last.get("camera_names")
+    names = ({orchestrator_client.normalize_mac(k): v for k, v in raw_names.items()
+              if isinstance(v, str)} if isinstance(raw_names, dict) else {})
     cfg = config.load_config()
     return {
         "name": inst.get("name"),
@@ -367,11 +375,11 @@ def _instance_status(inst):
         "console": config.console_host(state_dir) if state_dir else "",
         "cameras": len(cameras),
         "cameras_online": online,
-        "camera_list": _camera_list(cameras),
+        "camera_list": _camera_list(cameras, names),
         "runtime_age": _runtime_age(runtime),
         "orchestrator": (orchestrator_settings.summary(state_dir, allow_env=False)
                          if state_dir else {}),
-        "last": orchestrator_settings.read_status(state_dir) if state_dir else {},
+        "last": last,
     }
 
 

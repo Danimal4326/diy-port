@@ -138,6 +138,23 @@ def _call(req, ca_file, timeout, urlopen):
         return e.code, body, e.headers
 
 
+def normalize_mac(value):
+    """Camera IDs are MACs; compare them the way the orchestrator does."""
+    return str(value or "").replace(":", "").replace("-", "").upper()
+
+
+def reported_camera_names(response):
+    """The optional MAC -> name map in a report response; {} when absent."""
+    raw = (response or {}).get("camera_names") if isinstance(response, dict) else None
+    if not isinstance(raw, dict):
+        return {}
+    names = {}
+    for mac, name in raw.items():
+        if isinstance(name, str) and name.strip():
+            names[normalize_mac(mac)] = name.strip()
+    return names
+
+
 def post_report(cfg, payload, timeout=DEFAULT_TIMEOUT, urlopen=request.urlopen):
     body = json.dumps(payload, separators=(",", ":")).encode()
     req = request.Request(cfg["endpoint"], data=body, method="POST", headers={
@@ -145,9 +162,13 @@ def post_report(cfg, payload, timeout=DEFAULT_TIMEOUT, urlopen=request.urlopen):
         "Content-Type": "application/json",
         "Accept": "application/json",
     })
-    status, _, _ = _call(req, cfg.get("ca"), timeout, urlopen)
-    _raise_for_status(status, b"")
-    return status
+    status, response, _ = _call(req, cfg.get("ca"), timeout, urlopen)
+    _raise_for_status(status, response)
+    try:
+        decoded = json.loads(response or b"{}")
+    except (ValueError, UnicodeDecodeError):
+        decoded = {}
+    return status, decoded if isinstance(decoded, dict) else {}
 
 
 def get_command(commands_url, key, ca_file=None, timeout=DEFAULT_TIMEOUT,

@@ -93,6 +93,40 @@ class TestPayload(unittest.TestCase):
         self.assertIn("offline", states)
         self.assertEqual(states["ip"], "192.0.2.61")
 
+    def test_camera_detection_metrics_and_totals(self):
+        rt = runtime(self.now)
+        rt["cameras"]["cam-1"].update({
+            "detections": {"person": 4, "vehicle": 2, "animal": 1, "face": 3,
+                           "licensePlate": 1},
+            "plates_read": 2, "faces_matched": 1,
+        })
+        rt["cameras"]["cam-2"] = dict(
+            rt["cameras"]["cam-1"],
+            detections={"person": 1, "vehicle": 0, "animal": 0, "face": 0,
+                        "licensePlate": 0},
+            plates_read=1, faces_matched=0)
+        report = self.build(rt)
+
+        cameras = {e["id"]: e for e in report["entities"] if e["kind"] == "camera"}
+        cam = {m["key"]: m for m in cameras["cam-1"]["metrics"]}
+        self.assertEqual(cam["detections.person"]["value"], 4)
+        self.assertEqual(cam["detections.vehicle"]["value"], 2)
+        self.assertEqual(cam["detections.animal"]["value"], 1)
+        self.assertEqual(cam["detections.face"]["value"], 3)
+        self.assertEqual(cam["detections.license_plate"]["value"], 1)
+        self.assertEqual(cam["plates.read"]["value"], 2)
+        self.assertEqual(cam["faces.matched"]["value"], 1)
+        self.assertEqual(cam["detections.person"]["label"], "Person detections")
+        self.assertEqual(cam["plates.read"]["label"], "License plates read")
+        for key in ("fps", "inference_ms", "frames", "analysed", "skipped"):
+            self.assertIn(key, cam)
+
+        totals = {m["key"]: m for m in report["metrics"]}
+        self.assertEqual(totals["detections.total"]["value"], 12)
+        self.assertEqual(totals["detections.total"]["label"], "Detections (since start)")
+        self.assertEqual(totals["plates.read"]["value"], 3)
+        self.assertEqual(totals["faces.matched"]["value"], 1)
+
     def test_missing_runtime_is_error_when_not_adopted(self):
         report = self.build(None, adopted=False)
         self.assertEqual(report["instance"]["health"], "error")

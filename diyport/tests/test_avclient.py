@@ -778,6 +778,52 @@ class TestCameraEvent(Base):
         self.assertEqual(av._size_ref(tr)[2:], [33.0, 121.0])
         self.assertEqual(av._size_ref({"coord": [1, 2, 3, 4]}), [1, 2, 3, 4])   # too few yet
 
+    def test_detection_counters_count_each_track_once(self):
+        av._detection_counts.clear()
+        self.addCleanup(av._detection_counts.clear)
+        for _ in range(3):
+            self.tick(self.PERSON, self.CAR)
+        counts = av._counts_for("D")
+        self.assertEqual(counts["detections"]["person"], 1)
+        self.assertEqual(counts["detections"]["vehicle"], 1)
+        self.assertEqual(counts["detections"]["animal"], 0)
+        self.assertEqual(counts["detections"]["face"], 0)
+        self.assertEqual(counts["detections"]["licensePlate"], 0)
+        self.assertEqual(counts["plates_read"], 0)
+        self.assertEqual(counts["faces_matched"], 0)
+
+    def test_detection_counter_counts_a_face_once(self):
+        av._detection_counts.clear()
+        self.addCleanup(av._detection_counts.clear)
+        steps = [([400, 100, 300, 800], [420, 150, 20, 20]),
+                 ([380, 120, 330, 820], [600, 330, 28, 28]),
+                 ([350, 140, 360, 840], [420, 560, 36, 36])]
+        for person, face in steps:
+            self.tick(dict(self.PERSON, coord=person), dict(self.FACE, coord=face))
+        self.assertEqual(av._counts_for("D")["detections"]["face"], 1)
+
+    def test_plate_read_counter_counts_once_per_vehicle_track(self):
+        av._detection_counts.clear()
+        self.addCleanup(av._detection_counts.clear)
+        tr = {"objectType": "vehicle"}
+        d = {"objectType": "vehicle", "scored": {"name": ("ABC123", 0.9)}}
+        for _ in range(av.PLATE_AGREE_READS + 2):
+            av._merge_extra(tr, d, "D", 1)
+        self.assertEqual(av._counts_for("D")["plates_read"], 1)
+
+    def test_face_match_counter_counts_once_per_face_track(self):
+        av._detection_counts.clear()
+        self.addCleanup(av._detection_counts.clear)
+        d = {"objectType": "face", "scored": {"match": ((7, "Alex"), 0.9, 0.5)}}
+        face = {"objectType": "face"}
+        for _ in range(av.FACE_MATCH_HITS + 2):
+            av._merge_extra(face, d, "D", 1)
+        # The same match also reaches the parent person track; only the face counts.
+        person = {"objectType": "person"}
+        for _ in range(av.FACE_MATCH_HITS + 2):
+            av._merge_extra(person, d, "D", 2)
+        self.assertEqual(av._counts_for("D")["faces_matched"], 1)
+
     def test_small_face_is_tracked_but_held_back_until_nameable(self):
         # Live 11:49 on Camera B: a 24 px face showed in Protect as a face no one could name.
         small = dict(self.FACE, small=True)

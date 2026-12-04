@@ -209,6 +209,45 @@ _motion_lock = threading.Lock()
 _motion_poll_stop = {}  # deviceID -> threading.Event, signals the poll loop to stop
 _motion_poll_thread = {}  # deviceID -> threading.Thread, joined on stop
 _event_id_counter = itertools.count(int(time.time()))  # monotonic, avoids same-second collisions across tracks
+
+# Process-lifetime counters for the orchestrator report ("since the daemon started").
+# Keyed by deviceID and never cleared on stream stop. Each confirmed track is counted once,
+# when it first joins a camera event; plate and face-match counters latch per track too, so
+# repeated frames and re-reads of the same object cannot inflate them.
+DETECTION_TYPES = ("person", "vehicle", "animal", "face", "licensePlate")
+_counters_lock = threading.Lock()
+_detection_counts = {}   # deviceID -> {"detections": {type: n}, "plates_read", "faces_matched"}
+
+
+def _empty_counts():
+    return {"detections": {t: 0 for t in DETECTION_TYPES},
+            "plates_read": 0, "faces_matched": 0}
+
+
+def _count_detection_metric(device_id, counter, object_type=None):
+    """Add one to a camera's process-lifetime counter (detections.<type>, plates_read or
+    faces_matched)."""
+    if counter == "detections" and object_type not in DETECTION_TYPES:
+        return
+    with _counters_lock:
+        counts = _detection_counts.setdefault(device_id, _empty_counts())
+        if counter == "detections":
+            counts["detections"][object_type] += 1
+        else:
+            counts[counter] += 1
+
+
+def _counts_for(device_id):
+    """Copy of a camera's counters, zeros when it has none yet."""
+    with _counters_lock:
+        counts = _detection_counts.get(device_id)
+        if counts is None:
+            return _empty_counts()
+        return {"detections": dict(counts["detections"]),
+                "plates_read": counts["plates_read"],
+                "faces_matched": counts["faces_matched"]}
+
+
 # Classification tick (AIPORT_TICK_S): 0.33 s on macOS (Core ML ~8 ms), 1.5 s elsewhere.
 MOTION_POLL_INTERVAL_S = envutil.env_float("AIPORT_TICK_S",
                                            0.33 if sys.platform == "darwin" else 1.5)
@@ -1925,6 +1964,16 @@ def _hold_for_zones(device_id, tracks, joining):
     return out
 
 
+def _count_event_tracks(device_id, members):
+    """Count each confirmed track once, when it first joins a camera event. A resumed or
+    re-parked track keeps its latch, so one object is never counted twice."""
+    for _, tr in members:
+        if tr.get("counted"):
+            continue
+        tr["counted"] = True
+        _count_detection_metric(device_id, "detections", tr.get("objectType"))
+
+
 def _merge_extra(tr, d, device_id=None, tracker_id=None):
     """Carry enrichment fields onto a track. A vehicle's plate (`name`) is the
     representative of its recent reads (_plate_rep), logged when it first appears or
@@ -1967,6 +2016,9 @@ def _merge_extra(tr, d, device_id=None, tracker_id=None):
                          "read(s) agreeing)", text, tracker_id, device_id, conf, agreeing,
                          len(reads))
                 tr["plate_logged"] = text
+            if device_id is not None and not tr.get("plate_counted"):
+                tr["plate_counted"] = True
+                _count_detection_metric(device_id, "plates_read")
             out[key], scores[key] = text, conf
         elif key == "match":  # ((subject_id, name), similarity[, second]) from Protect's DB
             if margin is not None and margin < FACE_DB_MARGIN:
@@ -1984,6 +2036,10 @@ def _merge_extra(tr, d, device_id=None, tracker_id=None):
                 needed *= 2  # a named face needs stronger evidence to flip
             if streak[1] >= needed and out.get("matchedId") != value[0]:
                 out["matchedId"], out["matchedName"] = value
+                if (tr.get("objectType") == "face" and device_id is not None
+                        and not tr.get("match_counted")):
+                    tr["match_counted"] = True
+                    _count_detection_metric(device_id, "faces_matched")
                 log.info("face DB: %s tracker_id=%s deviceID=%s is %r (subject %s, %d "
                          "consecutive read(s))", tr.get("objectType"), tracker_id, device_id,
                          value[1], value[0], streak[1])
@@ -3375,6 +3431,7 @@ def _motion_tick(ws, device_id):
                                     "finished": []}
             for _, tr in active:
                 tr["event_id"] = event["id"]
+            _count_event_tracks(device_id, active)
             log.info("smartDetectZone event %s opened for deviceID=%s", event["id"], device_id)
             backfilled = _send_backfill(ws, device_id, event["id"], active, joining)
             _send_event_message(ws, device_id, "moving" if backfilled else "enter", event["id"],
@@ -3384,6 +3441,7 @@ def _motion_tick(ws, device_id):
             for _, tr in joining:
                 tr["event_id"] = event["id"]
                 tr.pop("history", None)  # an open event's timeline isn't rewound
+            _count_event_tracks(device_id, joining)
             max_ms = _event_max_ms.get(device_id, DEFAULT_EVENT_MAX_MS)
             timed_out = now_ms - event["started_ms"] >= max_ms
             if not active or timed_out:
@@ -3577,6 +3635,7 @@ def _camera_snapshot():
             "codec": probe.get("codec"),
             "ip": _camera_ip.get(device_id),
             "last_frame_age": round(age, 1) if age is not None else None,
+            **_counts_for(device_id),
         }
     return cameras
 

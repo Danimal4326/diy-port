@@ -65,6 +65,33 @@ class TestCameraSnapshot(unittest.TestCase):
         self.assertIsNone(snapshot["cam-2"]["ip"])
         self.assertIsNone(snapshot["cam-2"]["last_frame_age"])
 
+    def test_counters_start_at_zero_and_survive_the_write(self):
+        with tempfile.TemporaryDirectory() as d:
+            with mock.patch.object(avclient, "_active_streams", {"cam-1": object()}), \
+                    mock.patch.object(avclient, "_stream_points", {}), \
+                    mock.patch.object(avclient, "_stream_probe", {}), \
+                    mock.patch.object(avclient, "_stream_dims", {}), \
+                    mock.patch.object(avclient, "_camera_ip", {}), \
+                    mock.patch.object(avclient, "_last_frame_at", {}), \
+                    mock.patch.object(avclient, "_frame_stats", {}), \
+                    mock.patch.object(avclient, "_detection_counts", {}):
+                snapshot = avclient._camera_snapshot()
+                self.assertEqual(snapshot["cam-1"]["detections"],
+                                 {"person": 0, "vehicle": 0, "animal": 0, "face": 0,
+                                  "licensePlate": 0})
+                self.assertEqual(snapshot["cam-1"]["plates_read"], 0)
+                self.assertEqual(snapshot["cam-1"]["faces_matched"], 0)
+                snapshot["cam-1"]["detections"]["person"] = 2
+                snapshot["cam-1"]["plates_read"] = 3
+                runtime_snapshot.write(d, snapshot)
+            with open(os.path.join(d, "runtime.json")) as f:
+                data = json.load(f)
+        cam = data["cameras"]["cam-1"]
+        self.assertEqual(cam["detections"],
+                         {"person": 2, "vehicle": 0, "animal": 0, "face": 0, "licensePlate": 0})
+        self.assertEqual(cam["plates_read"], 3)
+        self.assertEqual(cam["faces_matched"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

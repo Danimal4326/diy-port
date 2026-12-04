@@ -388,6 +388,9 @@ _stream_dims = {}    # deviceID -> (width, height) of the real camera stream
 _stream_points = {}
 _stream_probe = {}   # deviceID -> {"codec", "width", "height", "fps"} from ffprobe at pull start
 _stream_source = {}  # deviceID -> (ip, port, uri, url, width, height) of the current pull
+# deviceID -> camera IP from UiStreamControl. Kept when the pull stops so an
+# offline camera still reports its last known address.
+_camera_ip = {}
 # A reset keeps decoders running for this long; a re-issued UiStreamControl cancels that
 # device's stop, because Protect does not always re-issue after ResetAIPortStreams.
 RESET_GRACE_S = float(os.environ.get("AIPORT_RESET_GRACE_S", "15"))
@@ -746,6 +749,7 @@ def _start_stream(device_id, ip, port, uri, width=None, height=None, url=None):
     """Pull from Protect's relay (ip/port/uri), or from `url` directly -- an
     ONVIF camera's own RTSP URL."""
     direct = bool(url)
+    _camera_ip[device_id] = str(ip)
     url = url or f"rtsp://{ip}:{port}/{uri}"
     if direct:
         onvif_push.validate_stream_url(url)
@@ -3571,6 +3575,7 @@ def _camera_snapshot():
             "width": width,
             "height": height,
             "codec": probe.get("codec"),
+            "ip": _camera_ip.get(device_id),
             "last_frame_age": round(age, 1) if age is not None else None,
         }
     return cameras

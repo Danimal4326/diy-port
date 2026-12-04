@@ -47,6 +47,7 @@ class TestCameraSnapshot(unittest.TestCase):
                     "cam-1": {"codec": "h264", "width": 1920, "height": 1080, "fps": 30},
                 }), \
                 mock.patch.object(avclient, "_stream_dims", {"cam-1": (1920, 1080)}), \
+                mock.patch.object(avclient, "_camera_ip", {"cam-1": "192.0.2.61"}), \
                 mock.patch.object(avclient, "_last_frame_at", {"cam-1": now - 1.0}), \
                 mock.patch.object(avclient, "_frame_stats", counters):
             snapshot = avclient._camera_snapshot()
@@ -59,7 +60,9 @@ class TestCameraSnapshot(unittest.TestCase):
         self.assertEqual(cam["skipped"], 30)
         self.assertEqual(cam["inference_ms"], 50.0)
         self.assertEqual((cam["width"], cam["height"], cam["codec"]), (1920, 1080, "h264"))
+        self.assertEqual(cam["ip"], "192.0.2.61")
         self.assertFalse(snapshot["cam-2"]["online"])
+        self.assertIsNone(snapshot["cam-2"]["ip"])
         self.assertIsNone(snapshot["cam-2"]["last_frame_age"])
 
 

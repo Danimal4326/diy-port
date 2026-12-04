@@ -161,7 +161,7 @@ button:disabled { opacity: .4; cursor: not-allowed; }
     <section class="panel">
       <div class="panel-head"><h2>Cameras</h2><span class="right" id="cameras-sub"></span></div>
       <table>
-        <thead><tr><th>Camera</th><th>State</th><th class="num">FPS</th><th class="num">Inference</th><th class="num">Frames</th></tr></thead>
+        <thead><tr id="cameras-head"><th>Camera MAC</th><th>State</th><th class="num">FPS</th><th class="num">Inference</th><th class="num">Frames</th></tr></thead>
         <tbody id="cameras"><tr class="empty-row"><td colspan="5">no camera data</td></tr></tbody>
       </table>
     </section>
@@ -351,14 +351,22 @@ async function loadStats() {
 
 function renderCameras(t) {
   const list = (t && t.camera_list) || [];
+  const named = list.some((c) => c.name);
+  const cols = named ? 6 : 5;
   const body = $("cameras");
+  $("cameras-head").innerHTML = named
+    ? '<th>Camera</th><th>MAC</th><th>State</th><th class="num">FPS</th><th class="num">Inference</th><th class="num">Frames</th>'
+    : '<th>Camera MAC</th><th>State</th><th class="num">FPS</th><th class="num">Inference</th><th class="num">Frames</th>';
   if (!list.length) {
-    body.innerHTML = '<tr class="empty-row"><td colspan="5">no camera data</td></tr>';
+    body.innerHTML = `<tr class="empty-row"><td colspan="${cols}">no camera data</td></tr>`;
   } else {
     body.innerHTML = list.map((c) => {
       const fps = c.fps == null ? "n/a" : (Math.round(c.fps * 10) / 10);
       const inf = c.inference_ms == null ? "n/a" : Math.round(c.inference_ms) + " ms";
-      return `<tr><td><code>${esc(c.id)}</code></td>` +
+      const camera = named
+        ? `<td>${esc(c.name || c.id)}</td><td><code>${esc(c.id)}</code></td>`
+        : `<td><code>${esc(c.id)}</code></td>`;
+      return `<tr>${camera}` +
         `<td><span class="dot ${c.online ? "up" : "down"}"></span>${c.online ? "online" : "offline"}</td>` +
         `<td class="num">${fps}</td><td class="num">${inf}</td>` +
         `<td class="num">${c.frames == null ? 0 : c.frames}</td></tr>`;

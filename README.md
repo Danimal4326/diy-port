@@ -687,6 +687,11 @@ camera is paired; create returns a warning that the new instance needs its own
 orchestrator project and key. The current instance's restart/rename/destroy
 result is posted before the action that restarts or tears down this process.
 
+Camera entities are keyed by MAC. If a report response includes
+`{"camera_names": {"<mac>": "<name>"}}`, the reporter stores the map and the web
+UI shows `Camera` with a separate `MAC` column; without it the column stays
+`Camera MAC`.
+
 The web UI binds loopback by default; `--bind-ip 0.0.0.0` exposes it. Management
 is accepted from any client that can reach the port, because containers and
 port forwards never present a loopback peer. It has no TLS or login, so restrict

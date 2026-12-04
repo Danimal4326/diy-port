@@ -118,6 +118,40 @@ class TestClientConfig(unittest.TestCase):
             with self.assertRaises(ValueError):
                 client.validate_url(bad)
 
+    def test_reported_camera_names_normalizes_macs_and_drops_bad_entries(self):
+        names = client.reported_camera_names({"camera_names": {
+            "02:00:00:00:00:01": "Driveway",
+            "02-00-00-00-00-02": "Side gate",
+            "020000000003": "  ",
+            "020000000004": 7,
+        }})
+        self.assertEqual(names, {"020000000001": "Driveway",
+                                 "020000000002": "Side gate"})
+        self.assertEqual(client.reported_camera_names({}), {})
+        self.assertEqual(client.reported_camera_names({"camera_names": []}), {})
+
+    def test_post_report_returns_the_response_body(self):
+        class Response:
+            status = 202
+            headers = {}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self, _n):
+                return json.dumps({"accepted": True,
+                                   "camera_names": {"020000000001": "Driveway"}}).encode()
+
+        status, body = client.post_report(
+            {"endpoint": "http://orch.example/api/v1/report", "key": "diyo_x", "ca": None},
+            {"schema": "diy.info/v1"},
+            urlopen=lambda *a, **k: Response())
+        self.assertEqual(status, 202)
+        self.assertEqual(client.reported_camera_names(body), {"020000000001": "Driveway"})
+
 
 class TestSettings(unittest.TestCase):
     def setUp(self):

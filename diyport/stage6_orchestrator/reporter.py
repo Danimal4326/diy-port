@@ -132,7 +132,7 @@ def report_loop(state_dir, identity, console_host, started_epoch, stop):
         settings.write_status(state_dir, last_attempt=_now(),
                               target=settings_cfg["endpoint"])
         try:
-            client.post_report(_post_cfg(settings_cfg), report)
+            _, response = client.post_report(_post_cfg(settings_cfg), report)
         except client.Unauthorized:
             log.warning("report: unauthorized; check the report key")
             settings.write_status(state_dir, last_status=401, last_error="unauthorized")
@@ -155,7 +155,8 @@ def report_loop(state_dir, identity, console_host, started_epoch, stop):
             continue
 
         backoff = 30
-        settings.write_status(state_dir, last_success=_now(), last_status=202, last_error="")
+        settings.write_status(state_dir, last_success=_now(), last_status=202, last_error="",
+                              camera_names=client.reported_camera_names(response))
         stop.wait(settings_cfg["interval"])
 
 

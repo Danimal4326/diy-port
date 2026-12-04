@@ -124,6 +124,20 @@ class TestOrchestratorTargets(unittest.TestCase):
             self.assertEqual(sysinfo_server._target_state_dir("main"), self.d)
             self.assertIsNone(sysinfo_server._target_state_dir("missing"))
 
+    def test_camera_names_come_from_the_orchestrator_status(self):
+        with open(orch_settings.status_path(self.d), "w") as f:
+            json.dump({"last_status": 202,
+                       "camera_names": {"cam-1": "Front door"}}, f)
+        targets = self._targets()
+        main = [t for t in targets if t["name"] == "main"][0]
+        self.assertEqual(main["camera_list"][0]["name"], "Front door")
+        self.assertEqual(main["camera_list"][0]["id"], "cam-1")
+
+    def test_camera_list_without_names_keeps_only_the_mac(self):
+        out = sysinfo_server._camera_list({"cam-1": {"online": True}})
+        self.assertEqual(out[0]["name"], "")
+        self.assertEqual(out[0]["id"], "cam-1")
+
 
 class TestSettingsHTTP(unittest.TestCase):
     def setUp(self):

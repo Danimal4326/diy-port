@@ -236,8 +236,8 @@ sudo scripts/install.sh --console <UNVR-IP> [--parent-iface <iface>]
   `hutchx86/pi-port-models`) is also detected.
 - Opens the web UI on `127.0.0.1:8090` by default (`--webui-port` and
   `--webui-bind` to change) for board stats and instance management. Use
-  `--webui-bind 0.0.0.0` to expose it on the LAN; it has no auth. Instance
-  create/destroy is localhost-only unless `AIPORT_WEBUI_ALLOW_REMOTE=1` is set.
+  `--webui-bind 0.0.0.0` to expose it on the LAN; it has no auth, and any client
+  that can reach the port can manage instances and save orchestrator keys.
 
 Then, in Protect: adopt "AI Port" like any camera, and pair a real camera to it
 from the camera's own settings page. Detections appear as dashboard events with
@@ -686,9 +686,11 @@ camera is paired; create returns a warning that the new instance needs its own
 orchestrator project and key. The current instance's restart/rename/destroy
 result is posted before the action that restarts or tears down this process.
 
-The web UI is loopback-only by default. `AIPORT_WEBUI_ALLOW_REMOTE=1` permits a
-non-loopback bind; it has no TLS or login, so use an SSH tunnel rather than
-exposing it. The new settings form is CSRF-protected with a per-page token.
+The web UI binds loopback by default; `--bind-ip 0.0.0.0` exposes it. Management
+is accepted from any client that can reach the port, because containers and
+port forwards never present a loopback peer. It has no TLS or login, so restrict
+the port at the network layer. The new settings form is CSRF-protected with a
+per-page token.
 
 ## Verification
 

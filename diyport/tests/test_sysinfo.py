@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The DIY-Port project
 """sysinfo_server bind defaults and per-instance orchestrator settings."""
+import io
 import json
 import os
 import re
@@ -137,6 +138,31 @@ class TestSettingsHTTP(unittest.TestCase):
         self.assertTrue(out["ok"])
         self.assertTrue(out["summary"]["report_key_set"])
         self.assertNotIn("diyo_report", json.dumps(out))
+
+    def test_save_accepts_a_non_loopback_client(self):
+        # Containers and port forwards reach the server from a bridge address, not
+        # loopback; the CSRF token is the only request gate.
+        token = sysinfo_server._new_token()
+        body = json.dumps({
+            "endpoint": "https://orch.example/api/v1/report",
+            "report_key": "diyo_report", "control_key": "", "interval": 30, "ca": "",
+        }).encode()
+        handler = object.__new__(sysinfo_server.Handler)
+        handler.path = "/api/orchestrator/main"
+        handler.headers = {"X-CSRF-Token": token, "Content-Length": str(len(body))}
+        handler.rfile = io.BytesIO(body)
+        handler.wfile = io.BytesIO()
+        handler.client_address = ("192.0.2.50", 4321)
+        handler.send_response = mock.Mock()
+        handler.send_header = mock.Mock()
+        handler.end_headers = mock.Mock()
+
+        handler.do_POST()
+
+        handler.send_response.assert_called_once_with(200)
+        out = json.loads(handler.wfile.getvalue())
+        self.assertTrue(out["ok"])
+        self.assertTrue(out["summary"]["report_key_set"])
 
 
 if __name__ == "__main__":

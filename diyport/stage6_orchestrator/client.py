@@ -11,7 +11,6 @@ import ssl
 from urllib import error, parse, request
 
 DEFAULT_TIMEOUT = 10
-LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost"}
 
 
 class OrchestratorError(Exception):
@@ -40,17 +39,15 @@ def ssl_context(ca_file=None):
 
 
 def validate_url(raw):
-    """HTTPS everywhere; plain HTTP only for a loopback test instance."""
+    """An absolute http(s) URL without credentials, a query or a fragment."""
     parts = parse.urlsplit(raw or "")
     if parts.username or parts.password:
         raise ValueError("orchestrator URL must not contain credentials")
     if parts.query or parts.fragment:
         raise ValueError("orchestrator URL must not contain a query or fragment")
-    if parts.scheme == "https" and parts.hostname:
+    if parts.scheme in ("http", "https") and parts.hostname:
         return
-    if parts.scheme == "http" and parts.hostname in LOOPBACK_HOSTS:
-        return
-    raise ValueError("orchestrator URL must use https (plain http only on loopback)")
+    raise ValueError("orchestrator URL must be an http(s) URL with a host")
 
 
 def report_config_from_env():

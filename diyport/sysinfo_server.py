@@ -16,6 +16,7 @@ Sources (board-specific ones are simply n/a elsewhere):
 """
 import argparse
 import glob
+import html
 import json
 import os
 import re
@@ -24,6 +25,7 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote
 
@@ -41,6 +43,7 @@ NPU_LOAD_PATH = "/sys/kernel/debug/rknpu/load"
 
 _NPU_CORE_RE = re.compile(r"Core\d+:\s*(\d+)%")
 BOARD_MODEL_PATH = "/proc/device-tree/model"
+_THERMAL_TYPES = {}
 # Same ids as detectors/edgetpu.py (not imported: that pulls in numpy).
 _CORAL_USB_IDS = {("1a6e", "089a"): False, ("18d1", "9302"): True}  # -> firmware loaded
 
@@ -166,6 +169,41 @@ def _board_model():
     return text.strip("\0\n ") if text else None
 
 
+def _thermal_zone_paths():
+    """{zone type: temp path} for this board; cached because it changes at boot only."""
+    global _THERMAL_TYPES
+    if not _THERMAL_TYPES:
+        zones = {}
+        for type_path in glob.glob("/sys/class/thermal/thermal_zone*/type"):
+            name = _read_file(type_path)
+            if name:
+                zones[name] = os.path.join(os.path.dirname(type_path), "temp")
+        _THERMAL_TYPES = zones
+    return _THERMAL_TYPES
+
+
+def _temp_c(zone_type):
+    path = _thermal_zone_paths().get(zone_type)
+    if not path:
+        return None
+    text = _read_file(path)
+    try:
+        return round(int(text) / 1000.0, 1) if text is not None else None
+    except ValueError:
+        return None
+
+
+def _storage_stats():
+    """{total_bytes, used_bytes} for /, or {} when statvfs is unavailable."""
+    try:
+        st = os.statvfs("/")
+    except OSError:
+        return {}
+    total = st.f_frsize * st.f_blocks
+    free = st.f_frsize * st.f_bavail
+    return {"total_bytes": total, "used_bytes": total - free}
+
+
 def collect_stats():
     mem_used_mb, mem_total_mb, mem_pct = _mem_stats()
     return {
@@ -180,6 +218,25 @@ def collect_stats():
         "coral": _coral_status(),
         "board": _board_model(),
     }
+
+
+def collect_web_stats():
+    """collect_stats() plus the storage and thermal fields the local page shows.
+
+    Kept separate so the orchestrator report keeps its own storage/temperature
+    handling and does not silently gain a root-filesystem fallback.
+    """
+    stats = collect_stats()
+    temps = {name: _temp_c(name) for name in _thermal_zone_paths()}
+    temps = {name: value for name, value in temps.items() if value is not None}
+    stats.update({
+        "cpu_temp_c": temps.get("soc-thermal"),
+        "gpu_temp_c": temps.get("gpu-thermal"),
+        "npu_temp_c": temps.get("npu-thermal"),
+        "temp": max(temps.values()) if temps else None,
+        "storage": _storage_stats(),
+    })
+    return stats
 
 
 def list_instances():
@@ -215,6 +272,13 @@ def _load_page():
 
 
 PAGE_HTML = _load_page()
+
+
+def _webui_hostname():
+    """Board model for the page header, else the configured device hostname."""
+    return _board_model() or str(config.load_config().get("hostname") or "diy-port")
+
+
 # Management is reachable from any client that can reach the port: containers and
 # port-forwarded deployments never present a loopback peer. There is no auth, so
 # binding stays loopback-only unless the operator asks for more.
@@ -246,6 +310,41 @@ def _read_runtime(state_dir):
     return data if isinstance(data, dict) else {}
 
 
+def _runtime_age(runtime):
+    """Seconds since the runtime snapshot was written, or None when unparseable."""
+    raw = runtime.get("written_at") if isinstance(runtime, dict) else None
+    if not isinstance(raw, str):
+        return None
+    try:
+        written = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if written.tzinfo is None:
+        written = written.replace(tzinfo=timezone.utc)
+    age = (datetime.now(timezone.utc) - written.astimezone(timezone.utc)).total_seconds()
+    return max(0.0, age)
+
+
+def _camera_list(cameras):
+    out = []
+    for device_id in sorted(cameras):
+        cam = cameras.get(device_id)
+        if not isinstance(cam, dict):
+            continue
+        out.append({
+            "id": device_id,
+            "online": bool(cam.get("online")),
+            "fps": cam.get("fps"),
+            "inference_ms": cam.get("inference_ms"),
+            "frames": cam.get("frames"),
+            "width": cam.get("width"),
+            "height": cam.get("height"),
+            "codec": cam.get("codec"),
+            "last_frame_age": cam.get("last_frame_age"),
+        })
+    return out
+
+
 def _instance_status(inst):
     state_dir = str(inst.get("state_dir") or "")
     runtime = _read_runtime(state_dir) if state_dir else {}
@@ -254,16 +353,22 @@ def _instance_status(inst):
         cameras = {}
     online = sum(1 for cam in cameras.values()
                  if isinstance(cam, dict) and cam.get("online"))
+    cfg = config.load_config()
     return {
         "name": inst.get("name"),
         "state_dir": state_dir,
         "mode": inst.get("mode"),
         "running": bool(inst.get("running")),
         "ip": inst.get("ip"),
+        "device_id": str(inst.get("device_id") or cfg.get("device_id") or ""),
+        "firmware": (config.effective_fw_version(cfg.get("fw_version", ""), state_dir)
+                     if state_dir else ""),
         "adopted": config.is_adopted(state_dir) if state_dir else False,
         "console": config.console_host(state_dir) if state_dir else "",
         "cameras": len(cameras),
         "cameras_online": online,
+        "camera_list": _camera_list(cameras),
+        "runtime_age": _runtime_age(runtime),
         "orchestrator": (orchestrator_settings.summary(state_dir, allow_env=False)
                          if state_dir else {}),
         "last": orchestrator_settings.read_status(state_dir) if state_dir else {},
@@ -336,9 +441,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path in ("/", "/index.html"):
-            self._send_html(PAGE_HTML.replace("{{CSRF}}", _new_token()).encode())
+            page = (PAGE_HTML.replace("{{CSRF}}", _new_token())
+                    .replace("{{HOSTNAME}}", html.escape(_webui_hostname())))
+            self._send_html(page.encode())
+        elif self.path == "/favicon.ico":
+            self.send_response(204)
+            self.send_header("Content-Type", "image/x-icon")
+            self.end_headers()
         elif self.path == "/api/stats":
-            self._send_json(collect_stats())
+            self._send_json(collect_web_stats())
         elif self.path == "/api/instances":
             # Hide physical-mode instances (permanent, systemd-managed): no misleading "Tear down" button.
             self._send_json([i for i in list_instances() if i.get("mode") != "physical"])

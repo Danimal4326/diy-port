@@ -40,6 +40,43 @@ class TestBindDefault(unittest.TestCase):
                          ("0.0.0.0", 9000))
 
 
+class TestStats(unittest.TestCase):
+    def test_storage_uses_total_minus_available(self):
+        st = type("Stat", (), {"f_frsize": 4096, "f_blocks": 100,
+                               "f_bavail": 25, "f_bfree": 30})()
+        with mock.patch.object(sysinfo_server.os, "statvfs", return_value=st):
+            self.assertEqual(sysinfo_server._storage_stats(),
+                             {"total_bytes": 409600, "used_bytes": 4096 * 75})
+
+    def test_temperature_reads_thermal_zone(self):
+        with tempfile.NamedTemporaryFile("w") as f:
+            f.write("55500\n")
+            f.flush()
+            with mock.patch.object(sysinfo_server, "_thermal_zone_paths",
+                                   return_value={"soc-thermal": f.name}):
+                self.assertEqual(sysinfo_server._temp_c("soc-thermal"), 55.5)
+                self.assertIsNone(sysinfo_server._temp_c("missing"))
+
+    def test_runtime_age_handles_bad_snapshots(self):
+        self.assertIsNone(sysinfo_server._runtime_age({}))
+        self.assertIsNone(sysinfo_server._runtime_age({"written_at": "not a date"}))
+
+    def test_web_stats_adds_storage_and_temperature_without_changing_base(self):
+        base = {"cpu_percent": 10.0}
+        with mock.patch.object(sysinfo_server, "collect_stats", return_value=dict(base)), \
+                mock.patch.object(sysinfo_server, "_storage_stats",
+                                   return_value={"total_bytes": 10, "used_bytes": 5}), \
+                mock.patch.object(sysinfo_server, "_thermal_zone_paths",
+                                   return_value={"soc-thermal": "x"}), \
+                mock.patch.object(sysinfo_server, "_temp_c", return_value=55.0):
+            stats = sysinfo_server.collect_web_stats()
+        self.assertNotIn("storage", base)
+        self.assertEqual(stats["cpu_percent"], 10.0)
+        self.assertEqual(stats["cpu_temp_c"], 55.0)
+        self.assertEqual(stats["temp"], 55.0)
+        self.assertEqual(stats["storage"], {"total_bytes": 10, "used_bytes": 5})
+
+
 class TestOrchestratorTargets(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -72,6 +109,10 @@ class TestOrchestratorTargets(unittest.TestCase):
         self.assertTrue(main["adopted"])
         self.assertEqual(main["console"], "console.example:7442")
         self.assertEqual((main["cameras"], main["cameras_online"]), (1, 1))
+        self.assertEqual([c["id"] for c in main["camera_list"]], ["cam-1"])
+        self.assertIsNotNone(main["runtime_age"])
+        self.assertIn("firmware", main)
+        self.assertTrue(main["device_id"])
         self.assertTrue(main["orchestrator"]["report_key_set"])
         self.assertNotIn("diyo_report", json.dumps(main))
 
@@ -117,6 +158,9 @@ class TestSettingsHTTP(unittest.TestCase):
             page = r.read()
         token = re.search(rb'name="csrf" content="([^"]+)"', page).group(1).decode()
         self.assertIn(b"diy-orchestrator", page)
+        self.assertIn(b"Storage", page)
+        self.assertIn(b"Temperature", page)
+        self.assertIn(b"CPU cores", page)
 
         req = request.Request(self.base + "/api/orchestrator/main",
                               data=b"{}", method="POST",

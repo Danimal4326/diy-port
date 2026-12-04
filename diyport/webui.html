@@ -1,461 +1,636 @@
 <!doctype html>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- Copyright (C) 2026 hutchx86 -->
-<html>
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="csrf" content="{{CSRF}}">
-<title>AI Port Dev Box</title>
+<title>diy-port · {{HOSTNAME}}</title>
 <style>
-  body { background:#111; color:#eee; font-family: system-ui, sans-serif; margin:0; padding:2rem; }
-  h1 { font-size:1.1rem; font-weight:600; color:#888; margin:0 0 1.5rem; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(220px,1fr)); gap:1rem; max-width:900px; }
-  .card { background:#1b1b1b; border-radius:10px; padding:1rem 1.2rem; }
-  .label { color:#999; font-size:0.8rem; text-transform:uppercase; letter-spacing:0.05em; }
-  .value { font-size:2rem; font-weight:700; margin-top:0.2rem; }
-  .sub { color:#777; font-size:0.8rem; margin-top:0.3rem; }
-  .bar { height:6px; background:#333; border-radius:3px; margin-top:0.7rem; overflow:hidden; }
-  .bar-fill { height:100%; background:#4ade80; transition:width 0.3s; }
-  .stale { opacity:0.4; }
-  .cores-card { grid-column:1 / -1; }
-  .cores-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(70px,1fr)); gap:0.8rem; margin-top:0.8rem; }
-  .core { text-align:center; }
-  .core-pct { font-size:0.85rem; font-weight:600; margin-bottom:0.3rem; }
-  .core-bar { height:40px; width:100%; background:#333; border-radius:4px; overflow:hidden; display:flex; align-items:flex-end; }
-  .core-bar-fill { width:100%; background:#4ade80; transition:height 0.3s; }
-  .core-label { color:#777; font-size:0.7rem; margin-top:0.3rem; }
-  .instances-card { grid-column:1 / -1; }
-  .new-instance { display:flex; gap:0.6rem; margin-top:0.8rem; }
-  .new-instance input { background:#111; border:1px solid #333; color:#eee; border-radius:6px;
-    padding:0.5rem 0.7rem; font-size:0.9rem; flex:1; max-width:200px; }
-  .new-instance select { background:#111; border:1px solid #333; color:#eee; border-radius:6px;
-    padding:0.5rem 0.7rem; font-size:0.9rem; min-width:220px; }
-  button { background:#2a2a2a; border:1px solid #3a3a3a; color:#eee; border-radius:6px;
-    padding:0.5rem 1rem; font-size:0.9rem; cursor:pointer; }
-  button:hover { background:#333; }
-  button:disabled { opacity:0.5; cursor:default; }
-  button.danger:hover { background:#5c2323; border-color:#7a2e2e; }
-  table.instances { width:100%; border-collapse:collapse; margin-top:1rem; font-size:0.85rem; }
-  table.instances th { text-align:left; color:#888; font-weight:600; font-size:0.75rem;
-    text-transform:uppercase; letter-spacing:0.04em; padding:0.4rem 0.6rem; border-bottom:1px solid #2a2a2a; }
-  table.instances td { padding:0.5rem 0.6rem; border-bottom:1px solid #222; }
-  table.instances tr:last-child td { border-bottom:none; }
-  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:0.5rem; }
-  .dot.up { background:#4ade80; }
-  .dot.down { background:#666; }
-  .empty-row td { color:#666; text-align:center; padding:1rem; }
-  .err { color:#f87171; font-size:0.85rem; margin-top:0.6rem; }
-  .err.ok { color:#4ade80; }
-  code { background:#111; padding:0.1rem 0.35rem; border-radius:4px; font-size:0.85em; }
-  .status-card, .orch-card { grid-column:1 / -1; }
-  .status-card table.instances td, .status-card table.instances th { white-space:nowrap; }
-  .orch-form { display:grid; grid-template-columns:2fr 1fr; gap:0.8rem; margin-top:0.8rem; }
-  .orch-form label { display:flex; flex-direction:column; gap:0.3rem; color:#999; font-size:0.8rem; }
-  .orch-form .wide { grid-column:1 / -1; }
-  .orch-form input, .orch-form select { background:#111; border:1px solid #333; color:#eee;
-    border-radius:6px; padding:0.5rem 0.7rem; font-size:0.9rem; width:100%; }
-  .orch-form input:focus { outline:none; border-color:#4ade80; }
-  .orch-actions { display:flex; align-items:center; gap:0.7rem; flex-wrap:wrap; }
-  .orch-actions .sub { margin:0; }
-  .ok { color:#4ade80; }
-  .bad { color:#f87171; }
-  @media (max-width: 750px) { .orch-form { grid-template-columns:1fr; } .orch-form .wide { grid-column:auto; } }
+:root {
+  --bg: #0a0e13;
+  --panel: #10161e;
+  --panel-2: #0d131a;
+  --line: #1e2833;
+  --line-2: #17212b;
+  --ink: #e6edf5;
+  --muted: #8a97a6;
+  --dim: #5b6b7d;
+  --accent: #818cf8;
+  --accent-soft: rgba(99, 102, 241, .16);
+  --ok: #34d399;
+  --ok-soft: rgba(52, 211, 153, .12);
+  --warn: #fbbf24;
+  --warn-soft: rgba(251, 191, 36, .12);
+  --bad: #f87171;
+  --bad-soft: rgba(248, 113, 113, .12);
+  --cyan: #22d3ee;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: radial-gradient(1100px 600px at 75% 0%, #101a24 0%, var(--bg) 60%);
+  color: var(--ink);
+  font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+body.stale { opacity: .6; }
+a { color: var(--accent); text-decoration: none; }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 22px 20px 40px; }
+header { display: flex; align-items: center; gap: 14px; margin-bottom: 22px; }
+.mark {
+  width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center;
+  background: linear-gradient(135deg, var(--accent), var(--cyan)); color: #0a0e13;
+  font-weight: 800; font-size: 12px; letter-spacing: .04em;
+}
+.brand b { display: block; font-size: 16px; letter-spacing: -.01em; }
+.brand span { display: block; color: var(--muted); font-size: 12px; }
+.pills { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+.pill { font-size: 11px; padding: 4px 9px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.pill.ok { color: var(--ok); border-color: rgba(52, 211, 153, .35); background: var(--ok-soft); }
+.pill.warn { color: var(--warn); border-color: rgba(251, 191, 36, .35); background: var(--warn-soft); }
+.pill.bad { color: var(--bad); border-color: rgba(248, 113, 113, .35); background: var(--bad-soft); }
+.grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 11px; padding: 13px 15px; }
+.card .k { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
+.card .v { font-size: 24px; font-weight: 700; margin-top: 5px; letter-spacing: -.02em; }
+.card .s { color: var(--dim); font-size: 11px; margin-top: 2px; min-height: 14px; }
+.two { display: grid; grid-template-columns: 1fr 1.35fr; gap: 16px; margin-bottom: 16px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 17px; }
+.panel.mt { margin-top: 16px; }
+.panel h2 { font-size: 13px; margin: 0 0 12px; letter-spacing: -.01em; }
+.panel-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.panel-head h2 { margin: 0; }
+.panel-head .right { margin-left: auto; color: var(--muted); font-size: 11px; }
+dl { display: grid; grid-template-columns: 110px 1fr; gap: 8px 12px; margin: 0; }
+dt { color: var(--muted); font-size: 12px; }
+dd { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+.muted { color: var(--muted); }
+.bad { color: var(--bad); }
+.ok { color: var(--ok); }
+table { width: 100%; border-collapse: collapse; font-size: 12px; }
+th { text-align: left; color: var(--muted); font-weight: 500; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+td { padding: 6px 4px; border-bottom: 1px solid var(--line-2); }
+td.num, th.num { text-align: right; }
+.empty-row td { text-align: center; color: var(--dim); padding: 12px; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+.dot.up { background: var(--ok); }
+.dot.down { background: var(--dim); }
+.tag { display: inline-block; font-size: 11px; color: var(--cyan); background: rgba(34, 211, 238, .1); border: 1px solid rgba(34, 211, 238, .25); border-radius: 999px; padding: 2px 8px; margin: 3px 4px 0 0; }
+.cores { display: grid; grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); gap: 10px; }
+.core { text-align: center; }
+.core .pct { font-size: 11px; font-weight: 600; margin-bottom: 4px; }
+.core .bar { height: 42px; background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 5px; overflow: hidden; display: flex; align-items: flex-end; }
+.core .fill { width: 100%; background: var(--ok); transition: height .25s; }
+.core .lbl { color: var(--dim); font-size: 10px; margin-top: 4px; }
+.status-line { color: var(--muted); font-size: 12px; line-height: 1.9; margin-bottom: 14px; min-height: 18px; overflow-wrap: anywhere; }
+.status-line b { color: var(--ink); font-weight: 600; }
+form { border-top: 1px solid var(--line-2); padding-top: 14px; }
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+label { display: flex; flex-direction: column; gap: 5px; color: var(--muted); font-size: 11px; }
+label.wide { grid-column: 1 / -1; }
+input, select {
+  background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px;
+  color: var(--ink); font: inherit; font-size: 13px; padding: 9px 10px; width: 100%;
+}
+select { padding: 6px 8px; font-size: 12px; width: auto; }
+input:focus, select:focus { outline: none; border-color: var(--accent); }
+label.check { flex-direction: row; align-items: center; gap: 7px; margin-top: 10px; font-size: 12px; }
+label.check input { width: auto; }
+.actions { display: flex; align-items: center; gap: 9px; margin-top: 14px; flex-wrap: wrap; }
+button {
+  background: var(--panel-2); color: var(--ink); border: 1px solid var(--line);
+  border-radius: 8px; padding: 8px 13px; font: inherit; font-size: 12px; cursor: pointer;
+}
+button:hover { background: #141d26; }
+button.primary { background: var(--accent); color: #0a0e13; border-color: var(--accent); font-weight: 700; }
+button.primary:hover { filter: brightness(1.08); }
+button.danger:hover { background: #3a1b1b; border-color: rgba(248, 113, 113, .45); }
+button:disabled { opacity: .4; cursor: not-allowed; }
+#save-msg { font-size: 12px; }
+.new-instance { display: flex; align-items: center; gap: 9px; margin-top: 12px; flex-wrap: wrap; }
+.new-instance input { max-width: 220px; }
+.hint { color: var(--dim); font-size: 11px; margin: 8px 0 0; }
+.hint.ok { color: var(--ok); }
+.hint.bad { color: var(--bad); }
+@media (max-width: 850px) {
+  .grid, .two, .form-grid { grid-template-columns: 1fr; }
+  label.wide { grid-column: auto; }
+}
 </style>
 </head>
 <body>
-<h1><span id="board">Board</span> &mdash; AI Port emulator host</h1>
-<div class="grid">
-  <div class="card"><div class="label">CPU</div><div class="value" id="cpu-val">--</div>
-    <div class="bar"><div class="bar-fill" id="cpu-bar" style="width:0%"></div></div></div>
-  <div class="card"><div class="label">Memory</div><div class="value" id="mem-val">--</div>
-    <div class="sub" id="mem-sub"></div>
-    <div class="bar"><div class="bar-fill" id="mem-bar" style="width:0%"></div></div></div>
-  <div class="card"><div class="label">GPU</div><div class="value" id="gpu-val">--</div>
-    <div class="bar"><div class="bar-fill" id="gpu-bar" style="width:0%"></div></div></div>
-  <div class="card"><div class="label" id="npu-label">Accelerator</div><div class="value" id="npu-val">--</div>
-    <div class="sub" id="npu-sub"></div>
-    <div class="bar"><div class="bar-fill" id="npu-bar" style="width:0%"></div></div></div>
-  <div class="card cores-card"><div class="label">Per-core CPU</div>
-    <div class="cores-grid" id="cores-grid"></div></div>
-  <div class="card status-card">
-    <div class="label">AI Port status</div>
-    <div class="sub">Adoption, cameras and orchestrator configuration per instance. The production/main instance may not be in the teardown table below.</div>
-    <table class="instances"><thead><tr>
-      <th>Instance</th><th>State</th><th>Adopted</th><th>Console</th><th>Cameras</th><th>Orchestrator</th>
-    </tr></thead><tbody id="status-body">
-      <tr class="empty-row"><td colspan="6">loading&hellip;</td></tr>
-    </tbody></table>
-  </div>
-  <div class="card orch-card">
-    <div class="label">diy-orchestrator</div>
-    <div class="sub">Configure the selected instance. Saved to its state directory at mode 0600; the reporter reloads it on its next cycle. The reporter also reads DIY_ORCHESTRATOR_* from the instance unit when no file is saved. Keys are never shown again; leave a key blank to keep the current one.</div>
-    <div class="new-instance"><select id="orch-instance"></select></div>
-    <div class="sub" id="orch-status">loading&hellip;</div>
-    <form class="orch-form" id="orch-form" autocomplete="off">
-      <label class="wide">Endpoint
-        <input id="orch-endpoint" placeholder="https://orchestrator.example/api/v1/report" spellcheck="false">
-      </label>
-      <label>Report key
-        <input id="orch-report-key" type="password" placeholder="diyo_<id>_<secret>">
-      </label>
-      <label>Control key
-        <input id="orch-control-key" type="password" placeholder="optional">
-      </label>
-      <label>Report interval (seconds)
-        <input id="orch-interval" type="number" min="1" max="86400" value="30">
-      </label>
-      <label>CA bundle
-        <input id="orch-ca" placeholder="/path/to/orchestrator-ca.pem" spellcheck="false">
-      </label>
-      <label class="wide" style="flex-direction:row;align-items:center;gap:0.5rem;color:#ccc">
-        <input type="checkbox" id="orch-clear-control" style="width:auto"> Remove control key
-      </label>
-      <div class="orch-actions wide">
-        <button type="submit" id="orch-save">Save</button>
-        <button type="button" id="orch-clear">Clear saved config</button>
-        <span class="sub" id="orch-msg"></span>
+<div class="wrap">
+  <header>
+    <div class="mark">dp</div>
+    <div class="brand"><b>diy-port</b><span id="hostname">{{HOSTNAME}}</span></div>
+    <div class="pills">
+      <span id="adopted-pill" class="pill">checking</span>
+      <span id="runtime-pill" class="pill">checking</span>
+    </div>
+  </header>
+
+  <section class="grid">
+    <div class="card"><div class="k">CPU</div><div class="v" id="cpu">n/a</div><div class="s" id="cpu-sub"></div></div>
+    <div class="card"><div class="k">GPU</div><div class="v" id="gpu">n/a</div><div class="s" id="gpu-sub"></div></div>
+    <div class="card"><div class="k" id="npu-label">NPU</div><div class="v" id="npu">n/a</div><div class="s" id="npu-sub"></div></div>
+    <div class="card"><div class="k">Memory</div><div class="v" id="mem">n/a</div><div class="s" id="mem-sub"></div></div>
+    <div class="card"><div class="k">Storage</div><div class="v" id="storage">n/a</div><div class="s" id="storage-sub"></div></div>
+    <div class="card"><div class="k">Temperature</div><div class="v" id="temp">n/a</div><div class="s" id="temp-sub"></div></div>
+  </section>
+
+  <div class="two">
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Instance</h2>
+        <select id="instance-select" aria-label="Instance" disabled></select>
       </div>
-    </form>
+      <dl>
+        <dt>State</dt><dd id="inst-state">n/a</dd>
+        <dt>Adopted</dt><dd id="inst-adopted">n/a</dd>
+        <dt>Console</dt><dd id="inst-console">n/a</dd>
+        <dt>Cameras</dt><dd id="inst-cameras">n/a</dd>
+        <dt>Runtime</dt><dd id="inst-runtime">n/a</dd>
+        <dt>Firmware</dt><dd id="inst-firmware">n/a</dd>
+        <dt>Device ID</dt><dd id="inst-device">n/a</dd>
+      </dl>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>Cameras</h2><span class="right" id="cameras-sub"></span></div>
+      <table>
+        <thead><tr><th>Camera</th><th>State</th><th class="num">FPS</th><th class="num">Inference</th><th class="num">Frames</th></tr></thead>
+        <tbody id="cameras"><tr class="empty-row"><td colspan="5">no camera data</td></tr></tbody>
+      </table>
+    </section>
   </div>
-  <div class="card instances-card">
-    <div class="label">AI Port instances</div>
-    <div class="sub">The box's original/production AI Port (systemd-managed) isn't listed here &mdash;
-      this only manages extra instances, each on its own macvlan interface + MAC + DHCP lease.</div>
-    <table class="instances"><thead><tr>
-      <th></th><th>Name</th><th>MAC</th><th>IP</th><th>Created</th><th></th>
-    </tr></thead><tbody id="instances-body">
-      <tr class="empty-row"><td colspan="6">loading&hellip;</td></tr>
-    </tbody></table>
+
+  <section class="panel mt">
+    <div class="panel-head"><h2>CPU cores</h2><span class="right" id="cores-sub"></span></div>
+    <div class="cores" id="cores"></div>
+  </section>
+
+  <section class="panel mt">
+    <div class="panel-head"><h2>diy-orchestrator</h2><span class="right" id="orch-source"></span></div>
+    <div class="status-line" id="orch-status">Loading…</div>
+    <form id="config" autocomplete="off">
+      <div class="form-grid">
+        <label class="wide">Endpoint
+          <input name="endpoint" id="endpoint" placeholder="https://orchestrator.example/api/v1/report" spellcheck="false">
+        </label>
+        <label>Report key
+          <input name="report_key" id="report_key" type="password" placeholder="diyo_<id>_<secret>">
+        </label>
+        <label>Control key
+          <input name="control_key" id="control_key" type="password" placeholder="optional">
+        </label>
+        <label>Report interval (seconds)
+          <input name="interval" id="interval" type="number" min="1" max="86400" value="30">
+        </label>
+        <label>CA bundle
+          <input name="ca" id="ca" placeholder="/path/to/orchestrator-ca.pem" spellcheck="false">
+        </label>
+      </div>
+      <label class="check"><input type="checkbox" name="clear_control_key" id="clear_control_key"> Remove control key</label>
+      <div class="actions">
+        <button type="submit" id="save" class="primary">Save</button>
+        <button type="button" id="clear">Clear saved config</button>
+        <span id="save-msg"></span>
+      </div>
+      <p class="hint">Saved to the selected instance's state directory at mode 0600. Empty key fields keep the current key. The reporter reloads the file on its next cycle.</p>
+    </form>
+  </section>
+
+  <section class="panel mt">
+    <div class="panel-head"><h2>Instances</h2><span class="right">macvlan instances created by this UI</span></div>
+    <table>
+      <thead><tr><th></th><th>Name</th><th>MAC</th><th>IP</th><th>Created</th><th></th></tr></thead>
+      <tbody id="instances-body"><tr class="empty-row"><td colspan="6">loading…</td></tr></tbody>
+    </table>
     <div class="new-instance">
       <input id="new-name" placeholder="name (e.g. lab2)" maxlength="12">
-      <button id="create-btn" onclick="createInstance()">+ New instance</button>
+      <button id="create-btn" class="primary">+ New instance</button>
+      <span class="hint" id="instances-msg"></span>
     </div>
-    <div class="err" id="instances-err" hidden></div>
-  </div>
+  </section>
 </div>
 <script>
 const csrf = document.querySelector('meta[name="csrf"]').content;
+const $ = (id) => document.getElementById(id);
+let targets = [];
+let selectedName = "";
+let orchFormFor = null;
+let optionsKey = "";
+let coreEls = [];
+let instancesMsgTimer = null;
+
 function esc(v) {
   return String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   }[c]));
 }
-function setStat(prefix, pct, label, sub) {
-  document.getElementById(prefix + "-val").textContent = (pct === null || pct === undefined) ? "n/a" : label;
-  document.getElementById(prefix + "-bar").style.width = (pct || 0) + "%";
-  if (sub !== undefined) document.getElementById(prefix + "-sub").textContent = sub;
+function pct(v) { return v == null ? "n/a" : (Math.round(v * 10) / 10) + "%"; }
+function bytes(v) {
+  if (v == null) return "";
+  const units = ["B", "KiB", "MiB", "GiB", "TiB"];
+  let i = 0;
+  while (Math.abs(v) >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+  return (i ? v.toFixed(1) : v.toFixed(0)) + " " + units[i];
 }
-const coresGrid = document.getElementById("cores-grid");
-let coreEls = [];
-function coreColor(pct) {
-  if (pct >= 80) return "#f87171";
-  if (pct >= 50) return "#facc15";
-  return "#4ade80";
-}
-function renderCores(cores) {
-  if (!cores) return;
-  if (coreEls.length !== cores.length) {
-    coresGrid.innerHTML = "";
-    coreEls = cores.map((_, i) => {
-      const el = document.createElement("div");
-      el.className = "core";
-      el.innerHTML = '<div class="core-pct">--</div>' +
-        '<div class="core-bar"><div class="core-bar-fill" style="height:0%"></div></div>' +
-        '<div class="core-label">C' + i + '</div>';
-      coresGrid.appendChild(el);
-      return el;
-    });
-  }
-  cores.forEach((pct, i) => {
-    const el = coreEls[i];
-    const p = pct === null || pct === undefined ? 0 : pct;
-    el.querySelector(".core-pct").textContent = (pct === null || pct === undefined) ? "n/a" : p + "%";
-    const fill = el.querySelector(".core-bar-fill");
-    fill.style.height = p + "%";
-    fill.style.background = coreColor(p);
-  });
-}
-async function poll() {
-  try {
-    const r = await fetch("/api/stats");
-    const d = await r.json();
-    document.body.classList.remove("stale");
-    setStat("cpu", d.cpu_percent, d.cpu_percent + "%");
-    setStat("mem", d.mem_percent, d.mem_percent + "%", d.mem_used_mb + " / " + d.mem_total_mb + " MB");
-    setStat("gpu", d.gpu_percent, d.gpu_percent + "%");
-    if (d.board) document.getElementById("board").textContent = d.board;
-    const npuLabel = document.getElementById("npu-label");
-    if (d.npu) {
-      npuLabel.textContent = "NPU (RKNN, avg of " + d.npu.cores.length + " cores)";
-      setStat("npu", d.npu.average, d.npu.average + "%", "cores: " + d.npu.cores.join("% / ") + "%");
-    } else if (d.coral) {
-      // The Edge TPU has no load counter: show the link instead, which matters (USB 2 is slower).
-      npuLabel.textContent = "Coral Edge TPU";
-      const link = d.coral.bus === "pcie" ? "PCIe"
-        : d.coral.speed_mbps >= 5000 ? "USB 3" : d.coral.speed_mbps ? "USB 2" : "USB";
-      setStat("npu", 0, link, d.coral.firmware_loaded ? "attached (no load counter)"
-        : "attached, firmware loads on first use");
-    } else {
-      npuLabel.textContent = "Accelerator";
-      setStat("npu", null, "n/a", "");
-    }
-    renderCores(d.cpu_cores);
-  } catch (e) {
-    document.body.classList.add("stale");
-  }
-}
-poll();
-setInterval(poll, 1000);
-
-const instancesBody = document.getElementById("instances-body");
-const instancesErr = document.getElementById("instances-err");
-let msgTimer = null;
-function showMsg(msg, ok) {
-  clearTimeout(msgTimer);
-  instancesErr.textContent = msg;
-  instancesErr.hidden = !msg;
-  instancesErr.classList.toggle("ok", !!ok);
-  if (msg && ok) msgTimer = setTimeout(() => showMsg(""), 4000);
-}
-function showErr(msg) { showMsg(msg, false); }
-function fmtAge(createdEpoch) {
-  const s = Math.max(0, Math.floor(Date.now() / 1000 - createdEpoch));
+function mbytes(mb) { return mb == null ? "" : bytes(mb * 1048576); }
+function ageSecs(s) {
+  if (s == null) return "";
+  s = Math.max(0, Math.floor(s));
   if (s < 60) return s + "s ago";
   if (s < 3600) return Math.floor(s / 60) + "m ago";
   return Math.floor(s / 3600) + "h ago";
 }
-async function pollInstances() {
+function ageIso(iso) {
+  const then = Date.parse(iso);
+  return Number.isFinite(then) ? ageSecs((Date.now() - then) / 1000) : "";
+}
+function fmtAge(createdEpoch) {
+  return ageSecs(Date.now() / 1000 - createdEpoch);
+}
+function set(id, value) { const el = $(id); if (el) el.textContent = value; }
+function pill(id, text, cls) { const el = $(id); if (!el) return; el.textContent = text; el.className = "pill " + cls; }
+
+function coreColor(p) {
+  if (p >= 80) return "#f87171";
+  if (p >= 50) return "#fbbf24";
+  return "#34d399";
+}
+function renderCores(cores) {
+  if (!Array.isArray(cores)) return;
+  const grid = $("cores");
+  if (coreEls.length !== cores.length) {
+    grid.innerHTML = "";
+    coreEls = cores.map((_, i) => {
+      const el = document.createElement("div");
+      el.className = "core";
+      el.innerHTML = '<div class="pct">n/a</div>' +
+        '<div class="bar"><div class="fill" style="height:0%"></div></div>' +
+        '<div class="lbl">C' + i + '</div>';
+      grid.appendChild(el);
+      return el;
+    });
+  }
+  cores.forEach((value, i) => {
+    const el = coreEls[i];
+    if (!el) return;
+    const p = value == null ? 0 : Math.max(0, Math.min(100, value));
+    el.querySelector(".pct").textContent = value == null ? "n/a" : p + "%";
+    const fill = el.querySelector(".fill");
+    fill.style.height = p + "%";
+    fill.style.background = coreColor(p);
+  });
+  set("cores-sub", cores.length + " cores");
+}
+
+function renderStats(s) {
+  if (!s || typeof s !== "object") return;
+  if (s.board) set("hostname", s.board);
+
+  set("cpu", pct(s.cpu_percent));
+  set("cpu-sub", s.cpu_temp_c != null ? s.cpu_temp_c + " °C" : "");
+  set("gpu", pct(s.gpu_percent));
+  set("gpu-sub", s.gpu_temp_c != null ? s.gpu_temp_c + " °C" : "");
+
+  const npu = s.npu && typeof s.npu === "object" ? s.npu : null;
+  if (npu && npu.average != null) {
+    $("npu-label").textContent = "NPU";
+    set("npu", pct(npu.average));
+    const bits = [];
+    if (s.npu_temp_c != null) bits.push(s.npu_temp_c + " °C");
+    if (Array.isArray(npu.cores) && npu.cores.length) bits.push(npu.cores.length + " cores");
+    set("npu-sub", bits.join(" · "));
+  } else if (s.coral) {
+    $("npu-label").textContent = "Coral Edge TPU";
+    const link = s.coral.bus === "pcie" ? "PCIe"
+      : s.coral.speed_mbps >= 5000 ? "USB 3" : s.coral.speed_mbps ? "USB 2" : "USB";
+    set("npu", link);
+    set("npu-sub", s.coral.firmware_loaded ? "attached" : "firmware loads on first use");
+  } else {
+    $("npu-label").textContent = "NPU";
+    set("npu", "n/a");
+    set("npu-sub", "");
+  }
+
+  set("mem", pct(s.mem_percent));
+  set("mem-sub", s.mem_total_mb == null ? ""
+    : (s.mem_used_mb == null ? "" : mbytes(s.mem_used_mb) + " / ") +
+      mbytes(s.mem_total_mb) + " total");
+
+  const st = s.storage || {};
+  const stPct = (st.total_bytes && st.used_bytes != null)
+    ? 100 * st.used_bytes / st.total_bytes : null;
+  set("storage", pct(stPct));
+  set("storage-sub", st.total_bytes == null ? ""
+    : bytes(st.used_bytes) + " / " + bytes(st.total_bytes));
+
+  const temps = [s.cpu_temp_c, s.gpu_temp_c, s.npu_temp_c].filter((v) => v != null);
+  const maxT = s.temp != null ? s.temp : (temps.length ? Math.max(...temps) : null);
+  set("temp", maxT != null ? Number(maxT).toFixed(1) + " °C" : "n/a");
+  set("temp-sub", maxT != null ? "highest sensor" : "");
+
+  renderCores(s.cpu_cores);
+}
+
+async function loadStats() {
   try {
-    const r = await fetch("/api/instances");
-    const list = await r.json();
-    if (!list.length) {
-      instancesBody.innerHTML = '<tr class="empty-row"><td colspan="6">no extra instances running</td></tr>';
-      return;
-    }
-    instancesBody.innerHTML = list.map(inst => `
-      <tr>
-        <td><span class="dot ${inst.running ? 'up' : 'down'}" title="${inst.running ? 'running' : 'stopped'}"></span></td>
-        <td>${inst.name}</td>
-        <td><code>${inst.mac_display || inst.mac || '--'}</code></td>
-        <td><code>${inst.ip || '--'}</code></td>
-        <td>${inst.created ? fmtAge(inst.created) : '--'}</td>
-        <td><button class="danger" onclick="destroyInstance('${inst.name}', this)">Tear down</button></td>
-      </tr>`).join("");
+    const r = await fetch("/api/stats", { cache: "no-store" });
+    if (!r.ok) throw new Error("stats " + r.status);
+    document.body.classList.remove("stale");
+    renderStats(await r.json());
   } catch (e) {
-    // leave existing rows in place on a transient fetch failure
+    document.body.classList.add("stale");
   }
 }
+
+function renderCameras(t) {
+  const list = (t && t.camera_list) || [];
+  const body = $("cameras");
+  if (!list.length) {
+    body.innerHTML = '<tr class="empty-row"><td colspan="5">no camera data</td></tr>';
+  } else {
+    body.innerHTML = list.map((c) => {
+      const fps = c.fps == null ? "n/a" : (Math.round(c.fps * 10) / 10);
+      const inf = c.inference_ms == null ? "n/a" : Math.round(c.inference_ms) + " ms";
+      return `<tr><td><code>${esc(c.id)}</code></td>` +
+        `<td><span class="dot ${c.online ? "up" : "down"}"></span>${c.online ? "online" : "offline"}</td>` +
+        `<td class="num">${fps}</td><td class="num">${inf}</td>` +
+        `<td class="num">${c.frames == null ? 0 : c.frames}</td></tr>`;
+    }).join("");
+  }
+  const online = list.filter((c) => c.online).length;
+  const age = t && t.runtime_age;
+  let sub = list.length ? online + "/" + list.length + " online" : "";
+  if (age != null) sub += (sub ? " · " : "") + (age > 30 ? "stale " + ageSecs(age) : "live");
+  set("cameras-sub", sub);
+}
+
+function clearInstancePanel() {
+  ["inst-state", "inst-adopted", "inst-console", "inst-cameras", "inst-runtime",
+   "inst-firmware", "inst-device"].forEach((id) => set(id, "n/a"));
+  pill("adopted-pill", "no instance", "warn");
+  pill("runtime-pill", "no runtime", "warn");
+  renderCameras(null);
+}
+
+function renderInstancePanel(t) {
+  if (!t) { clearInstancePanel(); return; }
+  const manual = t.mode === "default";
+  const state = manual ? "manual" : (t.running ? "running" : "stopped");
+  set("inst-state", manual ? "manual" : state + " (" + (t.mode || "instance") + ")");
+  set("inst-adopted", t.adopted ? "yes" : "no");
+  set("inst-console", t.console || "n/a");
+  set("inst-cameras", (t.cameras_online || 0) + "/" + (t.cameras || 0));
+  const age = t.runtime_age;
+  set("inst-runtime", age == null ? "no runtime"
+    : ageSecs(age) + (age > 30 ? " (stale)" : ""));
+  set("inst-firmware", t.firmware || "n/a");
+  set("inst-device", t.device_id || "n/a");
+
+  pill("adopted-pill", t.adopted ? "adopted" : "not adopted", t.adopted ? "ok" : "warn");
+  pill("runtime-pill", age == null ? "no runtime" : (age > 30 ? "runtime stale" : "runtime live"),
+       age == null || age > 30 ? "warn" : "ok");
+  renderCameras(t);
+}
+
+function updateOrchStatus(t) {
+  if (!t) {
+    set("orch-source", "");
+    set("orch-status", "no instance selected");
+    return;
+  }
+  const o = t.orchestrator || {};
+  set("orch-source", t.name + (o.source ? " · " + o.source : " · not configured"));
+  const last = t.last || {};
+  const bits = [];
+  bits.push(o.source ? "source " + esc(o.source) : "no saved config");
+  if (o.error) bits.push('<span class="bad">' + esc(o.error) + "</span>");
+  if (o.endpoint) bits.push("endpoint <b>" + esc(o.endpoint) + "</b>");
+  bits.push("report key " + (o.report_key_set ? "set" : "not set"));
+  bits.push("control key " + (o.control_key_set ? "set" : "not set"));
+  if (last.last_success) bits.push("last report " + ageIso(last.last_success));
+  else if (last.last_attempt) bits.push("last attempt " + ageIso(last.last_attempt));
+  if (last.last_status != null) bits.push("status <b>" + esc(last.last_status) + "</b>");
+  if (last.last_error) bits.push('<span class="bad">' + esc(last.last_error) + "</span>");
+  $("orch-status").innerHTML = bits.join(" · ");
+}
+
+function fillOrchForm(t) {
+  const o = (t && t.orchestrator) || {};
+  $("endpoint").value = o.endpoint || "";
+  $("interval").value = o.interval || 30;
+  $("ca").value = o.ca || "";
+  $("report_key").value = "";
+  $("control_key").value = "";
+  $("report_key").placeholder = o.report_key_set ? "configured; leave blank to keep" : "diyo_<id>_<secret>";
+  $("control_key").placeholder = o.control_key_set ? "configured; leave blank to keep" : "optional";
+  $("clear_control_key").checked = false;
+  $("clear_control_key").disabled = !o.control_key_set;
+}
+
+function selectInstance(name, force) {
+  const t = targets.find((x) => x.name === name) || null;
+  selectedName = t ? t.name : "";
+  if (force) { set("save-msg", ""); $("save-msg").className = ""; }
+  const sel = $("instance-select");
+  if (t && sel.value !== t.name) sel.value = t.name;
+  renderInstancePanel(t);
+  if (force || orchFormFor !== selectedName) {
+    fillOrchForm(t);
+    orchFormFor = selectedName;
+  }
+  updateOrchStatus(t);
+  $("save").disabled = !t;
+}
+
+async function loadOrchestrator() {
+  try {
+    const r = await fetch("/api/orchestrator", { cache: "no-store" });
+    if (!r.ok) throw new Error("status " + r.status);
+    const list = await r.json();
+    targets = Array.isArray(list) ? list : [];
+    const names = targets.map((t) => t.name);
+    const key = names.join("\n");
+    const sel = $("instance-select");
+    if (key !== optionsKey) {
+      sel.innerHTML = names.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
+      optionsKey = key;
+    }
+    sel.disabled = !names.length;
+    let next = selectedName;
+    if (!names.includes(next)) next = names.length ? names[0] : "";
+    if (names.includes(next) && sel.value !== next) sel.value = next;
+    selectInstance(next, false);
+  } catch (e) {
+    $("orch-status").innerHTML =
+      '<span class="bad">status unavailable: ' + esc(e.message) + "</span>";
+  }
+}
+
+$("instance-select").addEventListener("change", () => {
+  selectInstance($("instance-select").value, true);
+});
+
+$("config").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const name = selectedName;
+  if (!name) return;
+  const msg = $("save-msg");
+  msg.textContent = "Saving…";
+  msg.className = "";
+  const body = {
+    endpoint: $("endpoint").value.trim(),
+    report_key: $("report_key").value.trim(),
+    control_key: $("control_key").value.trim(),
+    interval: Number($("interval").value || 0),
+    ca: $("ca").value.trim(),
+    clear_control_key: $("clear_control_key").checked
+  };
+  try {
+    const r = await fetch(`/api/orchestrator/${encodeURIComponent(name)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+      body: JSON.stringify(body)
+    });
+    const out = await r.json();
+    if (!r.ok || out.error) {
+      msg.textContent = out.error || "Save failed";
+      msg.className = "bad";
+      return;
+    }
+    msg.textContent = "Saved. The reporter picks it up on its next cycle.";
+    msg.className = "ok";
+    orchFormFor = null;
+    await loadOrchestrator();
+  } catch (err) {
+    msg.textContent = "Save failed: " + err.message;
+    msg.className = "bad";
+  }
+});
+
+$("clear").addEventListener("click", async () => {
+  const name = selectedName;
+  if (!name) return;
+  if (!confirm(`Remove the saved orchestrator configuration for '${name}'?`)) return;
+  const msg = $("save-msg");
+  msg.textContent = "Clearing…";
+  msg.className = "";
+  try {
+    const r = await fetch(`/api/orchestrator/${encodeURIComponent(name)}/clear`, {
+      method: "POST", headers: { "X-CSRF-Token": csrf }
+    });
+    const out = await r.json();
+    if (!r.ok || out.error) {
+      msg.textContent = out.error || "Clear failed";
+      msg.className = "bad";
+      return;
+    }
+    msg.textContent = "Saved configuration removed.";
+    msg.className = "ok";
+    orchFormFor = null;
+    await loadOrchestrator();
+  } catch (err) {
+    msg.textContent = "Clear failed: " + err.message;
+    msg.className = "bad";
+  }
+});
+
+function showInstancesMsg(msg, ok) {
+  const el = $("instances-msg");
+  el.textContent = msg || "";
+  el.className = ok ? "hint ok" : "hint bad";
+  clearTimeout(instancesMsgTimer);
+  if (msg && ok) instancesMsgTimer = setTimeout(() => showInstancesMsg(""), 4000);
+}
+
+async function loadInstances() {
+  try {
+    const r = await fetch("/api/instances", { cache: "no-store" });
+    const list = await r.json();
+    if (!Array.isArray(list) || !list.length) {
+      $("instances-body").innerHTML =
+        '<tr class="empty-row"><td colspan="6">no managed instances</td></tr>';
+      return;
+    }
+    $("instances-body").innerHTML = list.map((inst) => `
+      <tr>
+        <td><span class="dot ${inst.running ? "up" : "down"}"></span></td>
+        <td>${esc(inst.name)}</td>
+        <td><code>${esc(inst.mac_display || inst.mac || "n/a")}</code></td>
+        <td><code>${esc(inst.ip || "n/a")}</code></td>
+        <td>${inst.created ? fmtAge(inst.created) : "n/a"}</td>
+        <td><button class="danger" data-name="${esc(inst.name)}">Tear down</button></td>
+      </tr>`).join("");
+  } catch (e) {
+    // leave rows in place on a transient fetch failure
+  }
+}
+
+$("instances-body").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-name]");
+  if (btn) destroyInstance(btn.dataset.name, btn);
+});
+
 async function createInstance() {
-  const input = document.getElementById("new-name");
-  const btn = document.getElementById("create-btn");
+  const input = $("new-name");
+  const btn = $("create-btn");
   const name = input.value.trim();
-  if (!name) { showErr("enter a name first"); return; }
-  showErr("");
+  if (!name) { showInstancesMsg("enter a name first", false); return; }
+  showInstancesMsg("");
   btn.disabled = true;
   btn.textContent = "Starting… (DHCP can take up to 20s)";
   try {
     const r = await fetch("/api/instances/create", {
-      method: "POST", headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf},
-      body: JSON.stringify({name}),
+      method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+      body: JSON.stringify({ name }),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || "failed");
     input.value = "";
-    await pollInstances();
+    await loadInstances();
+    await loadOrchestrator();
+    showInstancesMsg(`'${name}' created`, true);
   } catch (e) {
-    showErr(e.message);
+    showInstancesMsg(e.message, false);
   } finally {
     btn.disabled = false;
     btn.textContent = "+ New instance";
   }
 }
+
 async function destroyInstance(name, btn) {
-  showMsg("");
+  if (!confirm(`Tear down '${name}'? Its state directory and adoption are removed.`)) return;
   if (btn) { btn.disabled = true; btn.textContent = "Tearing down…"; }
   try {
     const r = await fetch("/api/instances/destroy", {
-      method: "POST", headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf},
-      body: JSON.stringify({name}),
+      method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+      body: JSON.stringify({ name }),
     });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || "failed");
-    await pollInstances();
-    showMsg(`'${name}' torn down`, true);
+    await loadInstances();
+    await loadOrchestrator();
+    showInstancesMsg(`'${name}' torn down`, true);
   } catch (e) {
-    showMsg(e.message, false);
+    showInstancesMsg(e.message, false);
     if (btn) { btn.disabled = false; btn.textContent = "Tear down"; }
   }
 }
-const statusBody = document.getElementById("status-body");
-const orchInstance = document.getElementById("orch-instance");
-const orchStatus = document.getElementById("orch-status");
-const orchEndpoint = document.getElementById("orch-endpoint");
-const orchReportKey = document.getElementById("orch-report-key");
-const orchControlKey = document.getElementById("orch-control-key");
-const orchInterval = document.getElementById("orch-interval");
-const orchCA = document.getElementById("orch-ca");
-const orchClearControl = document.getElementById("orch-clear-control");
-const orchMsg = document.getElementById("orch-msg");
-let orchTargets = [];
-let orchFormFor = null;
 
-function ageIso(iso) {
-  const then = Date.parse(iso);
-  if (!Number.isFinite(then)) return "";
-  const s = Math.max(0, Math.floor((Date.now() - then) / 1000));
-  if (s < 60) return s + "s ago";
-  if (s < 3600) return Math.floor(s / 60) + "m ago";
-  return Math.floor(s / 3600) + "h ago";
-}
+$("create-btn").addEventListener("click", createInstance);
 
-function updateOrchStatus(name) {
-  const t = orchTargets.find((x) => x.name === name);
-  if (!t) { orchStatus.textContent = "no instance selected"; return; }
-  const o = t.orchestrator || {}, last = t.last || {};
-  const bits = [];
-  bits.push(o.source ? "source " + esc(o.source) : "no saved config");
-  if (o.error) bits.push('<span class="bad">' + esc(o.error) + "</span>");
-  if (o.endpoint) bits.push("endpoint <code>" + esc(o.endpoint) + "</code>");
-  bits.push("report key " + (o.report_key_set ? "set" : "not set"));
-  bits.push("control key " + (o.control_key_set ? "set" : "not set"));
-  if (last.last_success) bits.push("last report " + ageIso(last.last_success));
-  if (last.last_status != null) bits.push("status " + esc(last.last_status));
-  if (last.last_error) bits.push('<span class="bad">' + esc(last.last_error) + "</span>");
-  orchStatus.innerHTML = bits.join(" · ");
-}
-
-function fillOrchForm(name) {
-  const t = orchTargets.find((x) => x.name === name);
-  if (!t) return;
-  const o = t.orchestrator || {};
-  orchEndpoint.value = o.endpoint || "";
-  orchInterval.value = o.interval || 30;
-  orchCA.value = o.ca || "";
-  orchReportKey.value = "";
-  orchControlKey.value = "";
-  orchReportKey.placeholder = o.report_key_set ? "configured; leave blank to keep" : "diyo_<id>_<secret>";
-  orchControlKey.placeholder = o.control_key_set ? "configured; leave blank to keep" : "optional";
-  orchClearControl.checked = false;
-  orchClearControl.disabled = !o.control_key_set;
-  updateOrchStatus(name);
-}
-
-function selectOrch(name, force) {
-  if (!name) return;
-  if (force || orchFormFor !== name) {
-    fillOrchForm(name);
-    orchFormFor = name;
-  } else {
-    updateOrchStatus(name);
-  }
-}
-
-async function pollOrchestrator() {
-  try {
-    const r = await fetch("/api/orchestrator");
-    const list = await r.json();
-    orchTargets = list;
-    const selected = orchInstance.value;
-    orchInstance.innerHTML = list.map((t) =>
-      `<option value="${esc(t.name)}">${esc(t.name)}</option>`).join("");
-    if (list.some((t) => t.name === selected)) orchInstance.value = selected;
-    else if (list.length) orchInstance.value = list[0].name;
-    statusBody.innerHTML = list.map((t) => {
-      const o = t.orchestrator || {}, last = t.last || {};
-      const state = t.mode === "default"
-        ? '<span class="dot down"></span>manual'
-        : (t.running
-          ? '<span class="dot up"></span>running'
-          : '<span class="dot down"></span>stopped');
-      const orch = o.endpoint
-        ? `${o.report_key_set ? "report set" : "report missing"}, ` +
-          `${o.control_key_set ? "control set" : "control missing"}`
-        : "not configured";
-      const tail = last.last_status != null ? ` · ${last.last_status}` : "";
-      return `<tr><td>${esc(t.name)}</td><td>${state}</td>` +
-             `<td>${t.adopted ? "yes" : "no"}</td>` +
-             `<td><code>${esc(t.console || "--")}</code></td>` +
-             `<td>${t.cameras_online}/${t.cameras}</td>` +
-             `<td>${esc(orch)}${tail}</td></tr>`;
-    }).join("") || '<tr class="empty-row"><td colspan="6">no instances</td></tr>';
-    selectOrch(orchInstance.value, false);
-  } catch (e) {
-    orchStatus.innerHTML = '<span class="bad">status unavailable: ' + esc(e.message) + "</span>";
-  }
-}
-
-orchInstance.addEventListener("change", () => selectOrch(orchInstance.value, true));
-
-document.getElementById("orch-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const name = orchInstance.value;
-  if (!name) return;
-  orchMsg.textContent = "Saving…";
-  orchMsg.className = "sub";
-  const body = {
-    endpoint: orchEndpoint.value.trim(),
-    report_key: orchReportKey.value.trim(),
-    control_key: orchControlKey.value.trim(),
-    interval: Number(orchInterval.value || 0),
-    ca: orchCA.value.trim(),
-    clear_control_key: orchClearControl.checked,
-  };
-  try {
-    const r = await fetch(`/api/orchestrator/${encodeURIComponent(name)}`, {
-      method: "POST",
-      headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf},
-      body: JSON.stringify(body),
-    });
-    const out = await r.json();
-    if (!r.ok || out.error) {
-      orchMsg.textContent = out.error || "Save failed";
-      orchMsg.className = "sub bad";
-      return;
-    }
-    orchMsg.textContent = "Saved. The reporter picks it up on its next cycle.";
-    orchMsg.className = "sub ok";
-    orchReportKey.value = "";
-    orchControlKey.value = "";
-    orchClearControl.checked = false;
-    orchFormFor = null;
-    await pollOrchestrator();
-  } catch (err) {
-    orchMsg.textContent = "Save failed: " + err.message;
-    orchMsg.className = "sub bad";
-  }
-});
-
-document.getElementById("orch-clear").addEventListener("click", async () => {
-  const name = orchInstance.value;
-  if (!name) return;
-  if (!confirm(`Remove the saved orchestrator configuration for '${name}'?`)) return;
-  orchMsg.textContent = "Clearing…";
-  orchMsg.className = "sub";
-  try {
-    const r = await fetch(`/api/orchestrator/${encodeURIComponent(name)}/clear`, {
-      method: "POST", headers: {"X-CSRF-Token": csrf},
-    });
-    const out = await r.json();
-    if (!r.ok || out.error) {
-      orchMsg.textContent = out.error || "Clear failed";
-      orchMsg.className = "sub bad";
-      return;
-    }
-    orchMsg.textContent = "Saved configuration removed.";
-    orchMsg.className = "sub ok";
-    orchFormFor = null;
-    await pollOrchestrator();
-  } catch (err) {
-    orchMsg.textContent = "Clear failed: " + err.message;
-    orchMsg.className = "sub bad";
-  }
-});
-
-pollOrchestrator();
-setInterval(pollOrchestrator, 4000);
-pollInstances();
-setInterval(pollInstances, 4000);
+loadStats();
+setInterval(loadStats, 2000);
+loadOrchestrator();
+setInterval(loadOrchestrator, 5000);
+loadInstances();
+setInterval(loadInstances, 5000);
 </script>
 </body>
 </html>

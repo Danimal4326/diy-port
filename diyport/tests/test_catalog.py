@@ -42,6 +42,9 @@ class TestValidate(unittest.TestCase):
         self.assertEqual(catalog.validate("AIPORT_ONVIF_AUDIO_SHARE", "off"), ("off", ""))
         self.assertTrue(catalog.validate("AIPORT_ONVIF_AUDIO_SHARE", "1")[1])
         self.assertEqual(catalog.validate("AIPORT_ONVIF_OPUS", "on"), ("on", ""))
+        self.assertEqual(catalog.validate("AIPORT_ONVIF_OPUS_RATE", "16000"),
+                         ("16000", ""))
+        self.assertTrue(catalog.validate("AIPORT_ONVIF_OPUS_RATE", "1234")[1])
 
     def test_text_path_and_csv(self):
         self.assertEqual(catalog.validate("AIPORT_ONVIF_MODE", "copy,D=transcode"),

@@ -4,11 +4,13 @@
 
 The actions that restart or destroy the current instance kill this process, so
 their success result is posted *before* the action runs, matching host.reboot.
-The command ID and result are recorded first, so a redelivery posts the same
-result without repeating the action.
+The command ID and result are written to <state-dir>/orchestrator-commands.json
+first, so a redelivery -- also one after the restart that the action caused --
+posts the same result without repeating the action.
 """
 import json
 import logging
+import math
 import os
 import random
 import time
@@ -18,13 +20,17 @@ import client
 import config
 import instance_manager
 import payload
+import settings
 
 log = logging.getLogger("orchestrator")
 
 CAPABILITIES = [
     "instance.create", "instance.restart", "instance.rename",
-    "instance.destroy", "instance.list",
+    "instance.destroy", "instance.list", "settings.set_interval",
 ]
+
+OUTCOMES_FILE = "orchestrator-commands.json"
+OUTCOMES_KEEP = 64
 
 
 def _jitter(seconds):
@@ -61,26 +67,86 @@ def _failed(error):
     return "failed", None, error, None
 
 
+def _interval_seconds(params):
+    raw = params.get("seconds")
+    if isinstance(raw, bool):
+        return None, "seconds must be an integer"
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return None, "seconds must be an integer"
+    if not math.isfinite(value) or value != int(value):
+        return None, "seconds must be an integer"
+    seconds = int(value)
+    if not 1 <= seconds <= 86400:
+        return None, "seconds must be between 1 and 86400"
+    return seconds, ""
+
+
 class Runner:
     """Dispatch one command, recording its outcome for redelivery."""
 
     def __init__(self, state_dir):
         self.state_dir = state_dir
-        self.outcomes = {}
+        self.outcomes = self._load_outcomes()
+
+    def _outcomes_path(self):
+        return os.path.join(self.state_dir, OUTCOMES_FILE)
+
+    def _load_outcomes(self):
+        try:
+            with open(self._outcomes_path()) as f:
+                raw = json.load(f)
+        except (OSError, ValueError):
+            return {}
+        if not isinstance(raw, dict):
+            return {}
+        out = {}
+        for cid, entry in raw.items():
+            if isinstance(entry, list) and len(entry) == 3:
+                out[str(cid)] = tuple(entry)
+        return out
+
+    def _record(self, cid, outcome):
+        """Persist an ID/status before and after execution; keep the newest only."""
+        updated = dict(self.outcomes)
+        updated[cid] = outcome
+        while len(updated) > OUTCOMES_KEEP:
+            updated.pop(next(iter(updated)))
+        try:
+            config.atomic_write_json(self._outcomes_path(),
+                                     {k: list(v) for k, v in updated.items()})
+        except (OSError, TypeError, ValueError) as e:
+            log.warning("control: cannot persist the outcome of %s: %s", cid, e)
+            return False
+        self.outcomes = updated
+        return True
 
     def handle(self, command, post):
-        command = command or {}
+        if not isinstance(command, dict):
+            log.warning("control: command is not an object; ignoring")
+            return
         cid = str(command.get("id") or "")
         if not cid:
             log.warning("control: command without an id; ignoring")
             return
         if cid in self.outcomes:
             status, result, error = self.outcomes[cid]
-            post(cid, status, result, error)
+            if status == "running":
+                post(cid, "failed", None, "result_unknown: command was started before the agent restarted")
+            else:
+                post(cid, status, result, error)
             return
 
-        status, result, error, after = self.dispatch(command)
-        self.outcomes[cid] = (status, result, error)
+        if not self._record(cid, ("running", None, "")):
+            post(cid, "failed", None, "state_not_writable: cannot persist the command")
+            return
+        try:
+            status, result, error, after = self.dispatch(command)
+        except Exception as e:  # noqa: BLE001 - answer the command instead of looping on it
+            log.error("control: command %s raised: %s", cid, e)
+            status, result, error, after = _failed(f"internal error: {e}")
+        self._record(cid, (status, result, error))
         try:
             post(cid, status, result, error)
         except Exception as e:  # noqa: BLE001 - the action may still need to run
@@ -122,6 +188,26 @@ class Runner:
                     "create a separate project and key for it",
                 ],
             }, "", None
+
+        if action == "settings.set_interval":
+            seconds, err = _interval_seconds(params)
+            if err:
+                return _failed(err)
+            current_cfg, load_err = settings.load(self.state_dir, allow_env=False)
+            if load_err or not current_cfg:
+                return _failed(load_err or "no reporter configuration")
+            cfg, save_err = settings.save(
+                self.state_dir,
+                endpoint=current_cfg["endpoint"],
+                report_key=current_cfg["report_key"],
+                control_key=current_cfg["control_key"],
+                interval=seconds,
+                ca=current_cfg["ca"],
+                allow_env=False,
+            )
+            if save_err:
+                return _failed(save_err)
+            return "succeeded", {"interval": cfg["interval"]}, "", None
 
         current = _current_instance(self.state_dir)
         if not current:
@@ -165,11 +251,14 @@ class Runner:
 def run_loop(load_config, runner, stop, interval=5,
              timeout=client.DEFAULT_TIMEOUT, urlopen=None):
     """Poll until stop is set, reloading settings each cycle."""
-    urlopen = urlopen or client.request.urlopen
+    urlopen = urlopen or client.urlopen
     backoff = interval
 
     while not stop.is_set():
-        cfg, err = load_config()
+        try:
+            cfg, err = load_config()
+        except Exception as e:  # noqa: BLE001 - a bad setting must not kill the loop
+            cfg, err = None, f"settings unavailable: {e}"
         if err:
             log.warning("control: %s", err)
             stop.wait(interval)
@@ -212,5 +301,6 @@ def run_loop(load_config, runner, stop, interval=5,
         try:
             runner.handle(command, post)
         except Exception as e:  # noqa: BLE001 - keep the loop alive
-            log.error("control: command %s failed: %s", command.get("id"), e)
+            cid = command.get("id") if isinstance(command, dict) else None
+            log.error("control: command %s failed: %s", cid, e)
         stop.wait(1)

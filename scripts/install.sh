@@ -442,6 +442,14 @@ for _ in $(seq 1 20); do
 done
 
 log "writing web UI unit (diyport-webui.service), port $WEBUI_PORT"
+TOKEN_FILE="$DIYPORT_DIR/instances/webui-token"
+install -d -m 0755 "$DIYPORT_DIR/instances"
+if [ ! -s "$TOKEN_FILE" ]; then
+    umask 077
+    head -c 32 /dev/urandom | base64 | tr -d '\n' > "$TOKEN_FILE"
+    umask 022
+fi
+chmod 600 "$TOKEN_FILE"
 cat > "$SYSTEMD_DIR/diyport-webui.service" <<EOF
 [Unit]
 Description=DIY Port web UI (sysinfo + instance manager)
@@ -451,7 +459,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=$DIYPORT_DIR
-ExecStart=$PY $DIYPORT_DIR/sysinfo_server.py --bind-ip $WEBUI_BIND --port $WEBUI_PORT
+ExecStart=$PY $DIYPORT_DIR/sysinfo_server.py --bind-ip $WEBUI_BIND --port $WEBUI_PORT --token-file $TOKEN_FILE
 Restart=on-failure
 RestartSec=5
 
@@ -487,6 +495,7 @@ DIY Port installed.
   console        : $cfg_host
   instance unit  : aiport-instance-${NAME}.service  ($instance_state)
   web UI         : http://${WEBUI_BIND/0.0.0.0/${box_ip:-<box-ip>}}:${WEBUI_PORT}   [$webui_state]
+  UI token file  : $TOKEN_FILE
   logs           : journalctl -u aiport-instance-${NAME} -f
                    journalctl -u diyport-webui -f
 

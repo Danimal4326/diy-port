@@ -28,7 +28,17 @@ def status_path(state_dir):
     return os.path.join(state_dir, STATUS_FILE)
 
 
-def _normalize(endpoint, report_key, control_key, interval, ca):
+def _origin(url):
+    """scheme://host:port, the unit a saved key is bound to."""
+    parts = client.parse.urlsplit(url or "")
+    try:
+        port = parts.port
+    except ValueError:
+        port = None
+    return (parts.scheme.lower(), (parts.hostname or "").lower(), port)
+
+
+def _normalize(endpoint, report_key, control_key, interval, ca, commands=None):
     endpoint = (endpoint or "").strip()
     if not endpoint:
         raise ValueError("endpoint is required")
@@ -55,7 +65,7 @@ def _normalize(endpoint, report_key, control_key, interval, ca):
         "control_key": control_key,
         "interval": interval,
         "ca": (ca or "").strip(),
-        "commands_url": client.commands_url(endpoint),
+        "commands_url": client.commands_url(endpoint, commands),
     }
 
 
@@ -83,22 +93,35 @@ def load(state_dir, allow_env=True):
     try:
         env = client.report_config_from_env()
     except ValueError as e:
-        return None, str(e)
+        return None, f"environment configuration: {e}"
     if env is None:
         return None, ""
     try:
         control_key = client.control_key_from_env()
     except ValueError as e:
         return None, str(e)
-    cfg = _normalize(env["endpoint"], env["key"], control_key, env["interval"], env["ca"])
+    try:
+        cfg = _normalize(env["endpoint"], env["key"], control_key, env["interval"], env["ca"],
+                         os.environ.get("DIY_ORCHESTRATOR_COMMANDS_ENDPOINT"))
+    except ValueError as e:
+        return None, f"environment configuration: {e}"
     cfg["source"] = "environment"
     return cfg, ""
 
 
 def save(state_dir, *, endpoint, report_key=None, control_key=None,
          interval=None, ca=None, clear_control_key=False, allow_env=True):
-    """Save the UI form. Empty key fields keep the effective existing key."""
+    """Save the UI form. Empty key fields keep the effective existing key, but only
+    while the endpoint stays on the same scheme/host/port: a saved key is never
+    sent to a host it was not entered for."""
     current, _ = load(state_dir, allow_env=allow_env)
+    if current and _origin((endpoint or "").strip()) != _origin(current.get("endpoint")):
+        if not (report_key or "").strip():
+            return None, "the orchestrator host changed: enter the report key again"
+        if (current.get("control_key") and not (control_key or "").strip()
+                and not clear_control_key):
+            return None, ("the orchestrator host changed: enter the control key again "
+                          "or clear it")
     try:
         cfg = _normalize(
             endpoint,

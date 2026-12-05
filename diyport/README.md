@@ -72,7 +72,7 @@ additions. All of the following was confirmed live against a real console.
 | `motion.py`, `regions.py`, `stationary.py`, `norfair_match.py` | Frigate-derived motion gate, region crops, parked-object check and Norfair matcher. |
 | `replay.py`, `hoststats.py`, `camera_clock.py`, `apple_fm.py` | Offline clip replay, host load line, RTSP clock reader and the macOS vehicle model. |
 | `run_all.py` | Launches all of the above together. |
-| `sysinfo_server.py` | Board system monitor / multi-instance web UI (CPU, memory, GPU, NPU); not part of the protocol. |
+| `sysinfo_server.py` | Five-view local console (Activity, Services, Modules, Models, Settings) with per-instance settings, logs and restart; `catalog.py`/`envfile.py`/`targets.py`/`activity.py` back it. Not part of the protocol. |
 | `instance_manager.py` | Manages multiple reboot-surviving emulator instances as systemd units (macvlan or physical). |
 
 ## Configuration (`aiport.cfg`)
@@ -146,7 +146,7 @@ sudo scripts/install.sh --console <UNVR-IP> [--parent-iface <iface>]
 
 Options: `--name NAME`, `--accel auto|rknn|edgetpu|openvino|cpu|none` (default `auto`; `--no-npu`
 is an alias for `none`), `--rknn PATH`, `--rknn-url URL` / `--rknn-sha256 HEX`,
-`--webui-port N`, `--webui-bind ADDR` (default `127.0.0.1`; `0.0.0.0` for LAN, no auth, and any client that can reach the port can manage instances and save orchestrator keys). Run as root. The manual equivalent:
+`--webui-port N`, `--webui-bind ADDR` (default `127.0.0.1`; `0.0.0.0` for LAN). The installer creates `diyport/instances/webui-token` (0600) and passes `--token-file`; saving settings, reading logs and restarting need it. Add `DIY_WEBUI_PASSWORD` for Basic auth; see `docs/webui.md`. Run as root. The manual equivalent:
 
 ```bash
 pip install -r requirements.txt

@@ -93,5 +93,19 @@ class TestCameraSnapshot(unittest.TestCase):
         self.assertEqual(cam["faces_matched"], 0)
 
 
+
+class TestSnapshotRetry(unittest.TestCase):
+    def test_concurrent_mutation_is_retried(self):
+        with mock.patch.object(avclient, "_camera_snapshot_once",
+                               side_effect=[RuntimeError("changed size"), {"cam": {}}]):
+            self.assertEqual(avclient._camera_snapshot(), {"cam": {}})
+
+    def test_persistent_failure_is_raised(self):
+        with mock.patch.object(avclient, "_camera_snapshot_once",
+                               side_effect=RuntimeError("changed size")):
+            with self.assertRaises(RuntimeError):
+                avclient._camera_snapshot()
+
+
 if __name__ == "__main__":
     unittest.main()

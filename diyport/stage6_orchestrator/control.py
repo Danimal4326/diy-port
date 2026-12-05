@@ -17,16 +17,21 @@ import time
 from datetime import datetime, timezone
 
 import client
+import catalog
 import config
+import envfile
 import instance_manager
 import payload
 import settings
+import sysinfo_server
+import targets
 
 log = logging.getLogger("orchestrator")
 
 CAPABILITIES = [
     "instance.create", "instance.restart", "instance.rename",
     "instance.destroy", "instance.list", "settings.set_interval",
+    "settings.get", "settings.set", "settings.restart",
 ]
 
 OUTCOMES_FILE = "orchestrator-commands.json"
@@ -63,8 +68,38 @@ def _camera_count(state_dir):
     return len(cameras) if isinstance(cameras, dict) else None
 
 
+def _settings_snapshot(state_dir, instance=None):
+    """The catalog and current values the local console shows, in one payload."""
+    unit = "" if instance == "default" else None
+    target = targets.detect(state_dir, instance=instance, unit=unit)
+    values, file_values, error = sysinfo_server._effective_values(target["env_file"])
+    system = sysinfo_server._setting_rows(catalog.SYSTEM, values, file_values)
+    pending = sorted(
+        key for key, value in file_values.items()
+        if key in catalog.SETTINGS and str(value) != str(os.environ.get(key, ""))
+    )
+    target["error"] = error
+    target["pending"] = len(pending)
+    target["pending_keys"] = pending[:40]
+    return {
+        "modules": catalog.describe_modules(values),
+        "system": system,
+        "target": target,
+        "pending": len(pending),
+        "pending_keys": pending[:40],
+    }
+
+
 def _failed(error):
     return "failed", None, error, None
+
+
+def _without_blank_secrets(values):
+    """A blank secret means keep the stored value, matching the local console."""
+    return {
+        key: value for key, value in values.items()
+        if not (catalog.SETTINGS.get(key, {}).get("secret") and str(value) == "")
+    }
 
 
 def _interval_seconds(params):
@@ -208,6 +243,55 @@ class Runner:
             if save_err:
                 return _failed(save_err)
             return "succeeded", {"interval": cfg["interval"]}, "", None
+
+        if action in ("settings.get", "settings.set", "settings.restart"):
+            current = _current_instance(self.state_dir)
+            if action == "settings.get":
+                try:
+                    snap = _settings_snapshot(self.state_dir, current)
+                except Exception as e:  # noqa: BLE001 - answer the command
+                    return _failed(f"settings unavailable: {e}")
+                return "succeeded", {"settings": snap}, "", None
+            if action == "settings.restart":
+                return "succeeded", {"restart_requested": True}, "", (
+                    lambda: targets.restart(self.state_dir, instance=current))
+            raw = params.get("values")
+            if isinstance(raw, str):
+                try:
+                    values = json.loads(raw)
+                except ValueError:
+                    return _failed("values must be a JSON object")
+            elif isinstance(raw, dict):
+                values = raw
+            else:
+                return _failed("values must be a JSON object")
+            if not isinstance(values, dict):
+                return _failed("values must be a JSON object")
+            values = _without_blank_secrets(values)
+            try:
+                target = targets.detect(self.state_dir, instance=current,
+                                        unit="" if current == "default" else None)
+            except Exception as e:  # noqa: BLE001
+                return _failed(f"settings target unavailable: {e}")
+            if not target["env_writable"]:
+                return _failed(target["note"])
+            try:
+                changed, backup = envfile.write(target["env_file"], values)
+            except envfile.EnvError as e:
+                return _failed(str(e))
+            except OSError as e:
+                return _failed(f"cannot write the settings file: {e}")
+            restart = bool(params.get("restart"))
+            after = None
+            if restart and changed:
+                after = lambda: targets.restart(self.state_dir, instance=current)
+            result = {"changed": changed, "backup": backup,
+                      "restart_requested": bool(restart and changed)}
+            try:
+                result["settings"] = _settings_snapshot(self.state_dir, current)
+            except Exception as e:  # noqa: BLE001 - the write already succeeded
+                log.warning("control: cannot build the settings snapshot: %s", e)
+            return "succeeded", result, "", after
 
         current = _current_instance(self.state_dir)
         if not current:

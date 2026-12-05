@@ -371,6 +371,63 @@ class TestActions(unittest.TestCase):
         self.assertEqual(err, "")
         self.assertEqual(cfg["interval"], 5)
 
+    def test_settings_get_returns_the_catalog(self):
+        with open(os.path.join(self.d, "diyport.env"), "w") as f:
+            f.write("AIPORT_FACE_THRESH=0.7\n")
+        posts = []
+        self.runner().handle({"id": "s1", "action": "settings.get", "params": {}},
+                             lambda *p: posts.append(p))
+        self.assertEqual(posts[0][1], "succeeded")
+        snap = posts[0][2]["settings"]
+        modules = {m["id"]: m for m in snap["modules"]}
+        self.assertIn("faces", modules)
+        self.assertEqual(modules["faces"]["enable"]["key"], "AIPORT_FACE")
+        system = {row["key"]: row for row in snap["system"]}
+        self.assertIn("AIPORT_DEBUG", system)
+        self.assertTrue(snap["target"]["env_file"].endswith("diyport.env"))
+
+    def test_settings_set_writes_and_returns_a_fresh_snapshot(self):
+        posts = []
+        self.runner().handle(
+            {"id": "s2", "action": "settings.set",
+             "params": {"values": json.dumps({"AIPORT_FACE_THRESH": "0.9"})}},
+            lambda *p: posts.append(p))
+        self.assertEqual(posts[0][1], "succeeded")
+        self.assertEqual(posts[0][2]["changed"], ["AIPORT_FACE_THRESH"])
+        with open(os.path.join(self.d, "diyport.env")) as f:
+            self.assertIn("AIPORT_FACE_THRESH=0.9", f.read())
+        faces = next(m for m in posts[0][2]["settings"]["modules"] if m["id"] == "faces")
+        row = next(s for s in faces["settings"] if s["key"] == "AIPORT_FACE_THRESH")
+        self.assertEqual(row["value"], "0.9")
+
+    def test_settings_set_rejects_an_unknown_key(self):
+        posts = []
+        self.runner().handle(
+            {"id": "s3", "action": "settings.set",
+             "params": {"values": {"NOPE": "1"}}},
+            lambda *p: posts.append(p))
+        self.assertEqual(posts[0][1], "failed")
+        self.assertIn("unknown setting", posts[0][3])
+
+    def test_settings_restart_posts_before_restarting(self):
+        order = []
+        with mock.patch.object(control.targets, "restart",
+                               side_effect=lambda *a, **k: order.append("restart")):
+            self.runner().handle(
+                {"id": "s4", "action": "settings.restart", "params": {}},
+                lambda *p: order.append("post"))
+        self.assertEqual(order, ["post", "restart"])
+
+    def test_settings_save_and_restart_posts_before_restarting(self):
+        order = []
+        with mock.patch.object(control.targets, "restart",
+                               side_effect=lambda *a, **k: order.append("restart")):
+            self.runner().handle(
+                {"id": "s5", "action": "settings.set",
+                 "params": {"values": {"AIPORT_FACE_THRESH": "0.9"}, "restart": True}},
+                lambda *p: order.append("post"))
+        self.assertEqual(order, ["post", "restart"])
+
     def test_duplicate_posts_same_result_without_redoing(self):
         runner = self.runner()
         posts = []

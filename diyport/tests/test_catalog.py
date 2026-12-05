@@ -39,6 +39,9 @@ class TestValidate(unittest.TestCase):
                                          "CPUExecutionProvider")[1])
         self.assertEqual(catalog.validate("AIPORT_COREML_UNITS", "ane"), ("ane", ""))
         self.assertEqual(catalog.validate("AIPORT_OV_DEVICE", "auto"), ("auto", ""))
+        self.assertEqual(catalog.validate("AIPORT_ONVIF_AUDIO_SHARE", "off"), ("off", ""))
+        self.assertTrue(catalog.validate("AIPORT_ONVIF_AUDIO_SHARE", "1")[1])
+        self.assertEqual(catalog.validate("AIPORT_ONVIF_OPUS", "on"), ("on", ""))
 
     def test_text_path_and_csv(self):
         self.assertEqual(catalog.validate("AIPORT_ONVIF_MODE", "copy,D=transcode"),
@@ -47,6 +50,13 @@ class TestValidate(unittest.TestCase):
                          ("/models/y.onnx", ""))
         self.assertTrue(catalog.validate("AIPORT_MODEL_PATH", "/models/a#b")[1])
         self.assertEqual(catalog.validate("AIPORT_CAMERA_CLOCK", "cam-1,cam-2")[1], "")
+        self.assertEqual(catalog.validate("AIPORT_ONVIF_AUDIO_OFF", "cam-1,cam-2")[1], "")
+        self.assertEqual(catalog.validate("AIPORT_ONVIF_CAMERA_TIMESTAMPS", "1")[1], "")
+
+    def test_removed_keys_are_unknown(self):
+        for key in ("AIPORT_FILTERS", "AIPORT_ONVIF_TRANSCODE",
+                    "AIPORT_ONVIF_SUBPROCESS"):
+            self.assertTrue(catalog.validate(key, "1")[1], key)
 
     def test_unknown_and_clear(self):
         self.assertTrue(catalog.validate("AIPORT_NOT_REAL", "1")[1])

@@ -34,6 +34,11 @@ class TestValidate(unittest.TestCase):
         self.assertTrue(catalog.validate("AIPORT_FACE", "sometimes")[1])
         self.assertEqual(catalog.validate("AIPORT_HWDEC", "rkmpp"), ("rkmpp", ""))
         self.assertTrue(catalog.validate("AIPORT_HWDEC", "vaapi")[1])
+        self.assertEqual(catalog.validate("AIPORT_ORT_PROVIDER", "coreml"), ("coreml", ""))
+        self.assertTrue(catalog.validate("AIPORT_ORT_PROVIDER",
+                                         "CPUExecutionProvider")[1])
+        self.assertEqual(catalog.validate("AIPORT_COREML_UNITS", "ane"), ("ane", ""))
+        self.assertEqual(catalog.validate("AIPORT_OV_DEVICE", "auto"), ("auto", ""))
 
     def test_text_path_and_csv(self):
         self.assertEqual(catalog.validate("AIPORT_ONVIF_MODE", "copy,D=transcode"),

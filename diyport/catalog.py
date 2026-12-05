@@ -16,9 +16,9 @@ OFF_VALUES = {"0", "false", "no", "off"}
 DETECTORS = ("auto", "rknn", "edgetpu", "openvino", "cpu", "none")
 AUTO_FLAGS = ("auto", "1", "0")
 HWDEC = ("auto", "rkmpp", "v4l2m2m", "videotoolbox", "none")
-OV_DEVICES = ("AUTO", "CPU", "GPU", "NPU")
-COREML_UNITS = ("ALL", "CPU_AND_GPU", "CPU_ONLY")
-ORT_PROVIDERS = ("CPUExecutionProvider", "CUDAExecutionProvider", "CoreMLExecutionProvider")
+OV_DEVICES = ("auto", "CPU", "GPU", "NPU")
+COREML_UNITS = ("auto", "ane", "gpu", "cpu", "all")
+ORT_PROVIDERS = ("auto", "coreml", "cpu")
 _SAFE_TEXT = re.compile(r"^[^\x00-\x1f\x7f#\"'\\]*$")
 _TOKEN = re.compile(r"^[A-Za-z0-9_.:/@+=-]*$")
 _CSV = re.compile(r"^[A-Za-z0-9_.:,-]*$")
@@ -231,14 +231,14 @@ MODULES = [
         "detectors/", "The selected backend", "",
         enable={"control": "none"},
         settings=[
-            setting("AIPORT_ORT_PROVIDER", "ONNX provider", "select", "CPUExecutionProvider",
+            setting("AIPORT_ORT_PROVIDER", "ONNX provider", "select", "auto",
                     choices=list(ORT_PROVIDERS)),
             setting("AIPORT_ORT_INTRA_THREADS", "ONNX threads", "int", 0, minimum=0,
                     maximum=256, advanced=True),
-            setting("AIPORT_OV_DEVICE", "OpenVINO device", "select", "AUTO",
+            setting("AIPORT_OV_DEVICE", "OpenVINO device", "select", "auto",
                     choices=list(OV_DEVICES)),
             setting("AIPORT_OV_CACHE_DIR", "OpenVINO cache", "path", advanced=True),
-            setting("AIPORT_COREML_UNITS", "Core ML units", "select", "ALL",
+            setting("AIPORT_COREML_UNITS", "Core ML units", "select", "auto",
                     choices=list(COREML_UNITS), advanced=True),
         ]),
 ]

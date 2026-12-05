@@ -56,6 +56,7 @@ import shared_decode
 import onvif_restream
 import regions
 import runtime_snapshot
+import activity
 from procutil import start_stderr_drain
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -217,6 +218,7 @@ _event_id_counter = itertools.count(int(time.time()))  # monotonic, avoids same-
 DETECTION_TYPES = ("person", "vehicle", "animal", "face", "licensePlate")
 _counters_lock = threading.Lock()
 _detection_counts = {}   # deviceID -> {"detections": {type: n}, "plates_read", "faces_matched"}
+_last_infer_ms = {}      # deviceID -> last analysed-frame inference time, for the activity feed
 
 
 def _empty_counts():
@@ -235,6 +237,12 @@ def _count_detection_metric(device_id, counter, object_type=None):
             counts["detections"][object_type] += 1
         else:
             counts[counter] += 1
+    # The activity log is a separate, bounded file the web UI reads. Record only
+    # confirmed events, never every frame, and never let a log failure reach the AI path.
+    activity.record(STATE_DIR, counter, camera=device_id or "",
+                    detail=object_type or "",
+                    total_ms=_last_infer_ms.get(device_id) if counter == "detections"
+                    else None)
 
 
 def _counts_for(device_id):
@@ -3142,9 +3150,11 @@ def _motion_tick(ws, device_id):
     else:
         t0 = time.monotonic()
         detections = _dedupe_detections(_classify_frame_detections(device_id))
+        infer_ms = (time.monotonic() - t0) * 1000
+        _last_infer_ms[device_id] = round(infer_ms, 1)
         # AIPORT_DEBUG: proves frames reach the detector and what it returned.
         log.debug("motion tick: deviceID=%s inference=%.0f ms detections=%d (%s)",
-                  device_id, (time.monotonic() - t0) * 1000, len(detections),
+                  device_id, infer_ms, len(detections),
                   ", ".join(f"{d['objectType']} {d['score']:.2f}" for d in detections) or "none")
         detections += _enrich_detections(
             device_id, detections)
@@ -3601,7 +3611,20 @@ def _note_frame(device_id, seq, busy_s, now=None):
 
 
 def _camera_snapshot():
-    """One runtime.json camera entry per device known to the stream/counter tables."""
+    """One runtime.json camera entry per device known to the stream/counter tables.
+
+    The tables are written by the stream threads without a shared lock, so a copy can
+    hit "dictionary changed size during iteration"; retry a few times before giving up."""
+    for attempt in range(3):
+        try:
+            return _camera_snapshot_once()
+        except RuntimeError:
+            if attempt == 2:
+                raise
+            time.sleep(0.01)
+
+
+def _camera_snapshot_once():
     now = time.monotonic()
     ids = (set(_active_streams) | set(_stream_points) | set(_stream_probe)
            | set(_last_frame_at) | set(_frame_stats))

@@ -15,19 +15,23 @@ Sources (board-specific ones are simply n/a elsewhere):
   Board: /proc/device-tree/model
 """
 import argparse
+import base64
+import collections
 import glob
 import html
+import ipaddress
 import json
 import os
 import re
 import secrets
+import socket
 import subprocess
 import sys
 import threading
 import time
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import unquote
+from urllib.parse import parse_qs, unquote, urlsplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # Shelled out to (not imported) so this stays stdlib-only; also inherits this process's root privileges.
@@ -38,6 +42,11 @@ if _ORCH_DIR not in sys.path:
 import client as orchestrator_client  # noqa: E402
 import config  # noqa: E402
 import settings as orchestrator_settings  # noqa: E402
+
+import activity  # noqa: E402
+import catalog  # noqa: E402
+import envfile  # noqa: E402
+import targets  # noqa: E402
 
 GPU_UTIL_PATH = "/sys/devices/platform/fb000000.gpu/utilisation"
 NPU_LOAD_PATH = "/sys/kernel/debug/rknpu/load"
@@ -240,28 +249,59 @@ def collect_web_stats():
     return stats
 
 
-def list_instances():
+# The page polls two endpoints that both need the registry; each lookup is a Python
+# subprocess, which is expensive on an Orange Pi Zero. Share one result briefly.
+INSTANCES_TTL_S = 3.0
+_instances_cache = {"at": 0.0, "value": None}
+_instances_lock = threading.Lock()
+
+
+def _run_list_instances():
     try:
         out = subprocess.run([sys.executable, INSTANCE_MANAGER, "list"],
                               capture_output=True, text=True, timeout=10)
-        return json.loads(out.stdout or "[]")
+        data = json.loads(out.stdout or "[]")
     except (subprocess.SubprocessError, json.JSONDecodeError):
         return []
+    return data if isinstance(data, list) else []
+
+
+def list_instances():
+    with _instances_lock:
+        now = time.monotonic()
+        cached = _instances_cache["value"]
+        if cached is not None and now - _instances_cache["at"] < INSTANCES_TTL_S:
+            return [dict(item) if isinstance(item, dict) else item for item in cached]
+        value = _run_list_instances()
+        _instances_cache.update(at=time.monotonic(), value=value)
+        return [dict(item) if isinstance(item, dict) else item for item in value]
+
+
+def _invalidate_instances():
+    with _instances_lock:
+        _instances_cache.update(at=0.0, value=None)
 
 
 def create_instance(name):
     """Blocks up to ~20s for the DHCP lease; safe because each request runs
     on its own thread."""
-    proc = subprocess.run([sys.executable, INSTANCE_MANAGER, "create", name],
-                           capture_output=True, text=True, timeout=35)
+    try:
+        # "--": a name can never be parsed as an option.
+        proc = subprocess.run([sys.executable, INSTANCE_MANAGER, "create", "--", name],
+                               capture_output=True, text=True, timeout=35)
+    finally:
+        _invalidate_instances()
     if proc.returncode != 0:
         raise RuntimeError((proc.stderr or proc.stdout or "unknown error").strip())
     return json.loads(proc.stdout)
 
 
 def destroy_instance(name):
-    proc = subprocess.run([sys.executable, INSTANCE_MANAGER, "destroy", name],
-                           capture_output=True, text=True, timeout=15)
+    try:
+        proc = subprocess.run([sys.executable, INSTANCE_MANAGER, "destroy", "--", name],
+                               capture_output=True, text=True, timeout=15)
+    finally:
+        _invalidate_instances()
     if proc.returncode != 0:
         raise RuntimeError((proc.stderr or proc.stdout or "unknown error").strip())
 
@@ -281,25 +321,138 @@ def _webui_hostname():
 
 
 # Management is reachable from any client that can reach the port: containers and
-# port-forwarded deployments never present a loopback peer. There is no auth, so
-# binding stays loopback-only unless the operator asks for more.
+# port-forwarded deployments never present a loopback peer. The gates are:
+#   - the Host header must be an IP literal, localhost, this machine's name or a name
+#     in DIY_WEBUI_ALLOWED_HOSTS (stops DNS rebinding from a web page);
+#   - a POST's Origin, when sent, must match its Host (stops cross-site requests);
+#   - the CSRF token from the page;
+#   - an optional password (DIY_WEBUI_PASSWORD or --password-file, HTTP Basic auth);
+#   - the write/log access token (DIY_WEBUI_TOKEN or --token-file, X-UI-Token).
+# Without a password or token anyone who can reach the port can read status and manage
+# instances, so the default bind stays loopback-only.
 MAX_BODY_BYTES = 64 * 1024
-CSRF_TOKENS = set()
+CSRF_MAX_TOKENS = 256
+CSRF_TOKENS = collections.OrderedDict()
 CSRF_LOCK = threading.Lock()
+WEBUI_PASSWORD = os.environ.get("DIY_WEBUI_PASSWORD") or None
+UI_TOKEN = ""
+TOKEN_FILE_NAME = "webui-token"
 
 
 def _new_token():
     token = secrets.token_urlsafe(24)
     with CSRF_LOCK:
-        if len(CSRF_TOKENS) >= 64:
-            CSRF_TOKENS.clear()
-        CSRF_TOKENS.add(token)
+        CSRF_TOKENS[token] = True
+        while len(CSRF_TOKENS) > CSRF_MAX_TOKENS:
+            CSRF_TOKENS.popitem(last=False)  # drop the oldest, keep open tabs working
     return token
 
 
 def _check_token(token):
     with CSRF_LOCK:
-        return token in CSRF_TOKENS
+        return bool(token) and token in CSRF_TOKENS
+
+
+def load_ui_token(path):
+    """DIY_WEBUI_TOKEN, else the file at `path`, created 0600 when missing.
+
+    An empty result disables the settings and log endpoints rather than leaving them
+    open: the default is no token, so a manual run must opt in with --token-file.
+    """
+    env = (os.environ.get("DIY_WEBUI_TOKEN") or "").strip()
+    if env:
+        return env
+    if not path:
+        return ""
+    path = os.path.expanduser(path)
+    try:
+        with open(path) as f:
+            token = f.read().strip()
+        if token:
+            return token
+    except FileNotFoundError:
+        pass
+    except OSError:
+        return ""
+    token = secrets.token_urlsafe(24)
+    try:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(token + "\n")
+    except OSError:
+        return ""
+    return token
+
+
+def _split_host(value):
+    """'host[:port]' or '[v6]:port' -> lowercased host without brackets."""
+    value = (value or "").strip().lower()
+    if value.startswith("["):
+        return value[1:value.find("]")] if "]" in value else value[1:]
+    if value.count(":") == 1:
+        return value.split(":", 1)[0]
+    return value
+
+
+def _allowed_hostnames():
+    names = {"localhost"}
+    try:
+        name = socket.gethostname().lower()
+    except OSError:
+        name = ""
+    if name:
+        names.update({name, name + ".local", name.split(".")[0]})
+    extra = os.environ.get("DIY_WEBUI_ALLOWED_HOSTS") or ""
+    names.update(h.strip().lower() for h in extra.split(",") if h.strip())
+    return names
+
+
+def host_allowed(host_header):
+    """True for an IP literal, localhost, this machine's name or an allowed name.
+    A missing Host header (HTTP/1.0) is allowed: browsers always send one."""
+    if host_header is None:
+        return True
+    host = _split_host(host_header)
+    if not host:
+        return False
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        pass
+    return host in _allowed_hostnames()
+
+
+def origin_allowed(origin, host_header):
+    """A POST's Origin (when the browser sends one) must name the same host:port."""
+    if origin is None:
+        return True
+    if origin == "null":
+        return False
+    parts = re.match(r"^[a-z][a-z0-9+.-]*://([^/]+)$", origin.strip().lower())
+    return bool(parts) and parts.group(1) == (host_header or "").strip().lower()
+
+
+def auth_ok(header, password=None):
+    password = WEBUI_PASSWORD if password is None else password
+    if not password:
+        return True
+    if not header or not header.startswith("Basic "):
+        return False
+    try:
+        decoded = base64.b64decode(header[6:].strip(), validate=True).decode("utf-8")
+    except (ValueError, UnicodeDecodeError):
+        return False
+    _, _, given = decoded.partition(":")
+    return secrets.compare_digest(given.encode(), password.encode())
+
+
+def ui_token_ok(header, token=None):
+    token = UI_TOKEN if token is None else token
+    if not token:
+        return False
+    return bool(header) and secrets.compare_digest(header.encode(), token.encode())
 
 
 def _read_runtime(state_dir):
@@ -341,12 +494,29 @@ def _camera_list(cameras, names=None):
             "fps": cam.get("fps"),
             "inference_ms": cam.get("inference_ms"),
             "frames": cam.get("frames"),
+            "analysed": cam.get("analysed"),
+            "skipped": cam.get("skipped"),
             "width": cam.get("width"),
             "height": cam.get("height"),
             "codec": cam.get("codec"),
             "last_frame_age": cam.get("last_frame_age"),
+            "detections": cam.get("detections") if isinstance(cam.get("detections"), dict) else {},
+            "plates_read": cam.get("plates_read"),
+            "faces_matched": cam.get("faces_matched"),
         })
     return out
+
+
+def _camera_totals(cameras):
+    types = {}
+    plates = 0
+    faces = 0
+    for cam in cameras or []:
+        for name, count in (cam.get("detections") or {}).items():
+            types[name] = types.get(name, 0) + int(count or 0)
+        plates += int(cam.get("plates_read") or 0)
+        faces += int(cam.get("faces_matched") or 0)
+    return {"detections": types, "plates_read": plates, "faces_matched": faces}
 
 
 def _instance_status(inst):
@@ -364,6 +534,7 @@ def _instance_status(inst):
     cfg = config.load_config()
     return {
         "name": inst.get("name"),
+        "hostname": str(inst.get("hostname") or cfg.get("hostname") or ""),
         "state_dir": state_dir,
         "mode": inst.get("mode"),
         "running": bool(inst.get("running")),
@@ -413,6 +584,120 @@ def _target_state_dir(name):
     return None
 
 
+def _target_instance(name):
+    for item in orchestrator_targets():
+        if item["name"] == name:
+            return item
+    return None
+
+
+def _effective_values(env_file, environ=None):
+    """Raw file values, with the process environment filling keys the file omits."""
+    environ = os.environ if environ is None else environ
+    file_values, error = envfile.read(env_file)
+    values = {}
+    for key in catalog.SETTINGS:
+        if key in file_values:
+            values[key] = file_values[key]
+        else:
+            values[key] = environ.get(key, "")
+    # The detector lives in aiport.cfg too; show that value when the instance does not
+    # override it, so the card matches what the process will actually run.
+    cfg = config.load_config()
+    if not str(values.get("AIPORT_DETECTOR") or "").strip():
+        values["AIPORT_DETECTOR"] = str(cfg.get("detector") or "auto")
+    if not str(values.get("AIPORT_MODEL_PATH") or "").strip():
+        values["AIPORT_MODEL_PATH"] = str(cfg.get("detector_model") or "")
+    return values, file_values, error
+
+
+def _setting_rows(specs, values, file_values, environ=None):
+    environ = os.environ if environ is None else environ
+    rows = []
+    for spec in specs:
+        raw = values.get(spec["key"], "")
+        if spec["kind"] == "bool":
+            present = catalog.as_bool(raw, bool(spec["default"]))
+        else:
+            present = bool(str(raw or "").strip())
+        rows.append({
+            **spec,
+            "value": "" if spec["secret"] else str(raw or ""),
+            "set": present,
+            "from_file": spec["key"] in file_values,
+            "from_env": spec["key"] not in file_values and bool(
+                environ.get(spec["key"], "").strip()),
+        })
+    return rows
+
+
+COUNTER_LABELS = [
+    ("detections", "Detections"),
+    ("plates", "Plates"),
+    ("faces", "Faces"),
+    ("enrich", "Enrich"),
+    ("stream", "Streams"),
+]
+
+
+def build_status(name, inst, state_dir, environ=None):
+    environ = os.environ if environ is None else environ
+    unit = "" if inst.get("mode") == "default" else None
+    target = targets.detect(state_dir, environ=environ, instance=name, unit=unit)
+    values, file_values, env_error = _effective_values(target["env_file"], environ)
+    target["error"] = env_error
+    modules = catalog.describe_modules(values)
+    system = _setting_rows(catalog.SYSTEM, values, file_values, environ)
+    events, counters, stages = activity.read(state_dir, limit=40)
+    counter_rows = []
+    for key, label in COUNTER_LABELS:
+        row = counters.get(key) or {}
+        if isinstance(row, dict):
+            ok, failed = int(row.get("ok", 0)), int(row.get("failed", 0))
+        else:
+            ok, failed = int(row or 0), 0
+        counter_rows.append({"id": key, "label": label, "count": ok, "failed": failed})
+    orchestrator = inst.get("orchestrator") or orchestrator_settings.summary(
+        state_dir, allow_env=False)
+    services = targets.service_rows(state_dir, values, orchestrator=orchestrator,
+                                    environ=environ, instance=name, unit=unit)
+    cameras = inst.get("camera_list") or []
+    return {
+        "instance": {
+            "name": name,
+            "hostname": inst.get("hostname") or _webui_hostname(),
+            "device_id": inst.get("device_id"),
+            "model": "UVC AI Port",
+            "firmware": inst.get("firmware"),
+            "adopted": bool(inst.get("adopted")),
+            "console": inst.get("console") or "",
+            "running": bool(inst.get("running")),
+            "mode": inst.get("mode") or "",
+            "ip": inst.get("ip") or "",
+            "cameras": int(inst.get("cameras") or 0),
+            "cameras_online": int(inst.get("cameras_online") or 0),
+            "runtime_age": inst.get("runtime_age"),
+        },
+        "target": target,
+        "metrics": collect_web_stats(),
+        "cameras": cameras,
+        "totals": _camera_totals(cameras),
+        "modules": modules,
+        "system": system,
+        "activity": {
+            "counters": counter_rows,
+            "events": events,
+            "stages": stages,
+            "labels": [{"id": key, "label": label} for key, label in COUNTER_LABELS],
+        },
+        "services": services,
+        "orchestrator": {
+            **orchestrator,
+            "last": inst.get("last") or orchestrator_settings.read_status(state_dir),
+        },
+    }
+
+
 class Handler(BaseHTTPRequestHandler):
     timeout = 10
 
@@ -447,46 +732,183 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _deny(self, status, message, extra_headers=()):
+        body = json.dumps({"error": message}).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        for key, value in extra_headers:
+            self.send_header(key, value)
+        self._headers()
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _gate(self):
+        """Host and password checks shared by every request; True when it may proceed."""
+        if not host_allowed(self.headers.get("Host")):
+            self._deny(421, "host not allowed; add it to DIY_WEBUI_ALLOWED_HOSTS")
+            return False
+        if not auth_ok(self.headers.get("Authorization")):
+            self._deny(401, "authentication required",
+                       [("WWW-Authenticate", 'Basic realm="diy-port", charset="UTF-8"')])
+            return False
+        return True
+
+    def _require_ui_token(self):
+        """Write/log gate. No configured token means the action is disabled."""
+        if not UI_TOKEN:
+            self._deny(503, "no access token configured; set DIY_WEBUI_TOKEN or "
+                            "--token-file to enable settings, logs and restarts")
+            return False
+        if not ui_token_ok(self.headers.get("X-UI-Token", "")):
+            self._deny(401, "access token required")
+            return False
+        return True
+
+    def _read_json(self):
+        """(payload, error). Keeps the body cap and object shape checks in one place."""
+        try:
+            length = int(self.headers.get("Content-Length", 0) or 0)
+        except (TypeError, ValueError):
+            return None, "invalid Content-Length"
+        if length < 0 or length > MAX_BODY_BYTES:
+            return None, "request body too large"
+        raw = self.rfile.read(length) if length else b"{}"
+        if not raw:
+            return {}, ""
+        try:
+            payload = json.loads(raw)
+        except json.JSONDecodeError:
+            return None, "invalid JSON"
+        if not isinstance(payload, dict):
+            return None, "invalid payload"
+        return payload, ""
+
     def do_GET(self):
-        if self.path in ("/", "/index.html"):
+        if not self._gate():
+            return
+        parsed = urlsplit(self.path)
+        path = parsed.path
+        if path in ("/", "/index.html"):
             page = (PAGE_HTML.replace("{{CSRF}}", _new_token())
                     .replace("{{HOSTNAME}}", html.escape(_webui_hostname())))
             self._send_html(page.encode())
-        elif self.path == "/favicon.ico":
+            return
+        if path == "/favicon.ico":
             self.send_response(204)
             self.send_header("Content-Type", "image/x-icon")
             self.end_headers()
-        elif self.path == "/api/stats":
+            return
+        if path == "/api/stats":
             self._send_json(collect_web_stats())
-        elif self.path == "/api/instances":
+            return
+        if path == "/api/status":
+            query = parse_qs(parsed.query)
+            name = (query.get("instance") or [""])[0]
+            inst = _target_instance(name)
+            if not inst:
+                self._send_json({"error": "unknown instance"}, status=404)
+                return
+            try:
+                body = build_status(name, inst, inst["state_dir"])
+            except Exception as e:  # noqa: BLE001 - one broken probe must not kill the page
+                self._send_json({"error": f"status unavailable: {e}"}, status=500)
+                return
+            self._send_json(body)
+            return
+        if path == "/api/instances":
             # Hide physical-mode instances (permanent, systemd-managed): no misleading "Tear down" button.
             self._send_json([i for i in list_instances() if i.get("mode") != "physical"])
-        elif self.path == "/api/orchestrator":
+            return
+        if path == "/api/orchestrator":
             # The browser needs the status, not local state paths or addresses.
             self._send_json([
                 {k: v for k, v in item.items() if k not in ("state_dir", "ip")}
                 for item in orchestrator_targets()
             ])
-        else:
-            self.send_response(404)
-            self.end_headers()
+            return
+        if path == "/api/logs":
+            if not self._require_ui_token():
+                return
+            query = parse_qs(parsed.query)
+            name = (query.get("instance") or [""])[0]
+            inst = _target_instance(name)
+            if not inst:
+                self._send_json({"error": "unknown instance"}, status=404)
+                return
+            log_name = (query.get("name") or ["instance"])[0]
+            try:
+                lines = int((query.get("lines") or ["120"])[0])
+            except ValueError:
+                lines = 120
+            self._send_json(targets.logs(inst["state_dir"], log_name, lines,
+                                         instance=name,
+                                         unit="" if inst.get("mode") == "default" else None))
+            return
+        self.send_response(404)
+        self.end_headers()
 
     def do_POST(self):
+        if not self._gate():
+            return
+        if not origin_allowed(self.headers.get("Origin"), self.headers.get("Host")):
+            self._send_json({"error": "cross-origin request refused"}, status=403)
+            return
         if not _check_token(self.headers.get("X-CSRF-Token", "")):
             self._send_json({"error": "invalid CSRF token"}, status=403)
             return
+        path = urlsplit(self.path).path
+        payload, error = self._read_json()
+        if error:
+            self._send_json({"error": error}, status=400)
+            return
         try:
-            length = int(self.headers.get("Content-Length", 0) or 0)
-            if length < 0 or length > MAX_BODY_BYTES:
-                raise ValueError("request body too large")
-            payload = json.loads(self.rfile.read(length) or b"{}")
-            if not isinstance(payload, dict):
-                raise ValueError("invalid payload")
-            if self.path in ("/api/instances/create", "/api/instances/destroy"):
+            if path in ("/api/env", "/api/restart", "/api/test", "/api/activity/clear"):
+                if not self._require_ui_token():
+                    return
+                name = str(payload.get("instance") or "")
+                inst = _target_instance(name)
+                if not inst:
+                    self._send_json({"error": "unknown instance"}, status=404)
+                    return
+                state_dir = inst["state_dir"]
+                unit = "" if inst.get("mode") == "default" else None
+                if path == "/api/env":
+                    target = targets.detect(state_dir, instance=name, unit=unit)
+                    if not target["env_writable"]:
+                        self._send_json({"error": target["note"]}, status=409)
+                        return
+                    values = payload.get("values")
+                    if values is None:
+                        values = {}
+                    changed, backup = envfile.write(target["env_file"], values)
+                    out = {"ok": True, "changed": changed, "backup": backup}
+                    if payload.get("restart") and changed:
+                        out["restart"] = targets.restart(state_dir, instance=name, unit=unit)
+                    self._send_json(out)
+                    return
+                if path == "/api/restart":
+                    self._send_json({"ok": True, "restart": targets.restart(
+                        state_dir, instance=name, unit=unit)})
+                    return
+                if path == "/api/activity/clear":
+                    activity.clear(state_dir)
+                    self._send_json({"ok": True})
+                    return
+                kind = str(payload.get("kind") or "").strip()
+                value = str(payload.get("value") or "").strip()
+                if kind in ("endpoint", "orchestrator"):
+                    self._send_json(targets.test_endpoint(value))
+                elif kind == "path":
+                    self._send_json(targets.test_path(value))
+                else:
+                    self._send_json({"error": "unknown test"}, status=400)
+                return
+            if path in ("/api/instances/create", "/api/instances/destroy"):
                 name = str(payload.get("name", "")).strip()
                 if not name:
                     raise ValueError("name is required")
-                if self.path == "/api/instances/create":
+                if path == "/api/instances/create":
                     result = create_instance(name)
                 else:
                     destroy_instance(name)
@@ -494,7 +916,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(result)
                 return
 
-            parts = [unquote(p) for p in self.path.strip("/").split("/")]
+            parts = [unquote(p) for p in path.strip("/").split("/")]
             if len(parts) not in (3, 4) or parts[:2] != ["api", "orchestrator"]:
                 self.send_response(404)
                 self.end_headers()
@@ -528,6 +950,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json({"error": err, "summary": summary}, status=400)
                 return
             self._send_json({"ok": True, "summary": summary})
+        except envfile.EnvError as e:
+            self._send_json({"error": str(e)}, status=400)
         except Exception as e:
             self._send_json({"error": str(e)}, status=400)
 
@@ -536,7 +960,25 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--bind-ip", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8090)
+    parser.add_argument("--password-file", default=None,
+                        help="require HTTP Basic auth with the password in this file "
+                             "(else DIY_WEBUI_PASSWORD; any user name)")
+    parser.add_argument("--token-file", default=os.environ.get("DIY_WEBUI_TOKEN_FILE"),
+                        help="access token file for settings, logs and restarts "
+                             "(else DIY_WEBUI_TOKEN). Missing token disables those.")
     args = parser.parse_args()
+    global WEBUI_PASSWORD, UI_TOKEN
+    if args.password_file:
+        with open(args.password_file, encoding="utf-8") as f:
+            WEBUI_PASSWORD = f.read().strip() or None
+    UI_TOKEN = load_ui_token(args.token_file)
+    if not WEBUI_PASSWORD and args.bind_ip not in ("127.0.0.1", "::1", "localhost"):
+        print("warning: no web UI password set; anyone who can reach "
+              f"{args.bind_ip}:{args.port} can read status and manage the instances",
+              file=sys.stderr)
+    if not UI_TOKEN:
+        print("warning: no settings access token; set DIY_WEBUI_TOKEN or --token-file "
+              "to enable saving settings, reading logs and restarting", file=sys.stderr)
     server = ThreadingHTTPServer((args.bind_ip, args.port), Handler)
     print(f"sysinfo server listening on {args.bind_ip}:{args.port}")
     server.serve_forever()

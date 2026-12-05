@@ -5,3 +5,16 @@ allow:([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}
 # Historical README example in the unpushed range; a Docker subnet, not a lab identifier.
 path:README.md
 allow:172\.30\.10\.0
+
+# The reporter's plain-HTTP policy lists the RFC1918, ULA and CGNAT ranges by design.
+allow:100\.64\.0\.0/10
+allow:10\.0\.0\.0/8
+allow:172\.16\.0\.0/12
+allow:192\.168\.0\.0/16
+allow:fc00::/7
+
+# Python slice syntax (coord[0::2]), not IPv6 addresses.
+allow:\[[01]::2\]
+
+# Firmware version string, not an address.
+allow:fw_version = 5\.1\.12\.67

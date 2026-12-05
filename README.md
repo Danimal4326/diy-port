@@ -191,7 +191,7 @@ diyport/               the emulator
   apple/                Swift helper for the macOS vehicle model
   onvif_push.py         ONVIF camera video push (extendedFlv)
   onvif_media.py        ONVIF camera media profiles (substream lookup)
-  sysinfo_server.py     dev-box CPU/mem/GPU/NPU/Coral status page (+ webui.html)
+  sysinfo_server.py     five-view local console (+ webui.html, catalog/envfile/targets/activity)
   models/               anchors + COCO labels (model binaries fetched, not stored)
   tests/                unit suite
   requirements.txt      Python dependencies (optional extras documented inline)
@@ -234,10 +234,13 @@ sudo scripts/install.sh --console <UNVR-IP> [--parent-iface <iface>]
   `--rknn-url` / `DIYPORT_RKNN_URL` / its default URL. `--rknn <path>` takes a
   local build, and a local `models-rknn/` copy (e.g. a checkout of
   `hutchx86/pi-port-models`) is also detected.
-- Opens the web UI on `127.0.0.1:8090` by default (`--webui-port` and
-  `--webui-bind` to change) for board stats and instance management. Use
-  `--webui-bind 0.0.0.0` to expose it on the LAN; it has no auth, and any client
-  that can reach the port can manage instances and save orchestrator keys.
+- Opens the five-view console on `127.0.0.1:8090` by default (`--webui-port` and
+  `--webui-bind` to change) for board stats, per-instance settings, services,
+  logs, models and instance management. The installer creates
+  `diyport/instances/webui-token` (0600) and passes `--token-file`; saving
+  settings, reading logs and restarting need that token. Use
+  `--webui-bind 0.0.0.0` to expose it on the LAN and add `DIY_WEBUI_PASSWORD` for
+  Basic auth. See [docs/webui.md](docs/webui.md).
 
 Then, in Protect: adopt "AI Port" like any camera, and pair a real camera to it
 from the camera's own settings page. Detections appear as dashboard events with
@@ -654,6 +657,22 @@ The old `AIPORT_BACKEND=auto|rknn|onnx` name is still accepted (`onnx` = `cpu`).
 `AIPORT_ORT_PROVIDER` is `auto` by default (Core ML when onnxruntime offers it, else
 CPU); `cpu` forces CPU and `coreml` requests Core ML (CPU with a warning if absent).
 
+### Local web console
+
+`sysinfo_server.py` serves the five-view console on `127.0.0.1:8090` by default:
+Activity, Services, Modules, Models and Settings. It shows the selected
+instance's real runtime and writes `<state-dir>/diyport.env`, which the systemd
+unit loads through `EnvironmentFile`. The settings catalog, the atomic writer
+and the target adapter live in `diyport/catalog.py`, `envfile.py` and
+`targets.py`; they mirror diy-key's modules so the two can be extracted into a
+shared library. Details, precedence and the HTTP endpoints are in
+[`docs/webui.md`](docs/webui.md).
+
+Saving settings, reading logs and restarting need the UI access token
+(`DIY_WEBUI_TOKEN`, or `--token-file`; the installer creates
+`diyport/instances/webui-token`). Status and stats remain readable. The page
+keeps the token in `sessionStorage`; it is never written into the env file.
+
 ## diy-orchestrator
 
 A diy-port instance can report to a diy-orchestrator and accept its typed
@@ -666,11 +685,19 @@ Configure it in either of two ways:
    instance, enter the endpoint and keys, and save. The form writes
    `<state-dir>/orchestrator.json` at mode `0600`; the reporter reloads it on
    its next cycle, so no restart is needed. Keys are never sent back to the
-   browser; leave a key blank to keep the current one. The endpoint may be
-   `http://` or `https://`; plain HTTP sends the key in the clear.
+   browser; leave a key blank to keep the current one, as long as the endpoint
+   keeps the same scheme, host and port. Changing any of those requires the
+   report key again and the control key again (or clearing it), so a saved key
+   is never sent to a host it was not entered for. The endpoint may be
+   `http://` or `https://`; plain HTTP sends the key in the clear. Redirects
+   from the orchestrator are refused (the key would follow them); set the
+   endpoint to the final URL.
 2. The instance environment: `DIY_ORCHESTRATOR_ENDPOINT`,
    `DIY_ORCHESTRATOR_KEY`, optional `DIY_ORCHESTRATOR_CONTROL_KEY`,
-   `DIY_ORCHESTRATOR_INTERVAL` (default 30) and `DIY_ORCHESTRATOR_CA`. The
+   `DIY_ORCHESTRATOR_INTERVAL` (default 30), `DIY_ORCHESTRATOR_CA` and
+   `DIY_ORCHESTRATOR_COMMANDS_ENDPOINT` (default: derived from the report URL).
+   An invalid value is logged and the reporter keeps retrying; it never stops
+   the instance. The
    quick installer served by the orchestrator writes
    `/etc/diy-port/orchestrator.env` for the unit. The saved file takes
    precedence; the environment is the fallback after the file is cleared.
@@ -681,7 +708,11 @@ console state, and one entity per camera and stream. `avclient.py` writes
 `runtime.json` in the instance state directory every 5 seconds; a missing or
 older-than-30-second snapshot is treated as stale and its camera data is
 omitted. The control loop implements `instance.create`, `instance.restart`,
-`instance.rename`, `instance.destroy` and `instance.list`. Restart, rename and
+`instance.rename`, `instance.destroy`, `instance.list` and
+`settings.set_interval` (`{"seconds": 1..86400}`, written to
+`orchestrator.json`). Each command's result is kept in
+`<state-dir>/orchestrator-commands.json` (newest 64) before the action runs, so
+a command redelivered after the restart it caused is answered, not repeated. Restart, rename and
 destroy only act on the instance that owns the key; rename is refused while a
 camera is paired; create returns a warning that the new instance needs its own
 orchestrator project and key. The current instance's restart/rename/destroy
@@ -694,9 +725,24 @@ UI shows `Camera` with a separate `MAC` column; without it the column stays
 
 The web UI binds loopback by default; `--bind-ip 0.0.0.0` exposes it. Management
 is accepted from any client that can reach the port, because containers and
-port forwards never present a loopback peer. It has no TLS or login, so restrict
-the port at the network layer. The new settings form is CSRF-protected with a
-per-page token.
+port forwards never present a loopback peer. Request gates:
+
+- Host header: an IP literal, `localhost`, this machine's hostname (also
+  `.local`) or a name listed in `DIY_WEBUI_ALLOWED_HOSTS` (comma-separated);
+  anything else gets 421. This blocks DNS rebinding from a web page.
+- POST: an `Origin`, when the browser sends one, must match the `Host`; plus the
+  per-page CSRF token.
+- Optional password: `DIY_WEBUI_PASSWORD` or `--password-file <path>` enables
+  HTTP Basic auth (any user name). Without it, the server warns at start when
+  bound off loopback, and anyone who can reach the port can read status and
+  manage instances.
+- Write/log token: `DIY_WEBUI_TOKEN` or `--token-file <path>` (the installer
+  creates `diyport/instances/webui-token` at 0600). Saving settings, reading logs
+  and restarting need `X-UI-Token`; the page reads it from Settings. Without a
+  token those actions are disabled; status and the orchestrator form remain
+  available.
+
+There is no TLS, so also restrict the port at the network layer.
 
 ## Verification
 

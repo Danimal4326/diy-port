@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 hutchx86
 """Build diy.info/v1 reports for a diy-port instance."""
+import math
 from datetime import datetime, timezone
 
 SCHEMA = "diy.info/v1"
@@ -12,6 +13,8 @@ RUNTIME_MAX_AGE_S = 30
 def _num(value):
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
+    if isinstance(value, float) and not math.isfinite(value):
+        return None  # NaN/inf: not valid JSON, and int() of it raises
     return value
 
 

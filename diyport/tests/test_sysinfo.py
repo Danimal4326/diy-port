@@ -223,5 +223,260 @@ class TestSettingsHTTP(unittest.TestCase):
         self.assertTrue(out["summary"]["report_key_set"])
 
 
+
+class TestRequestGates(unittest.TestCase):
+    """Regression tests for the 2026-12-04 review: host, origin, auth, CSRF, cache."""
+
+    def test_host_allowed(self):
+        with mock.patch.object(sysinfo_server.socket, "gethostname", return_value="orangepi"), \
+                mock.patch.dict(os.environ, {"DIY_WEBUI_ALLOWED_HOSTS": "port.lan"}):
+            for host in (None, "10.10.10.185:8090", "127.0.0.1", "[::1]:8090", "localhost:8090",
+                         "orangepi:8090", "orangepi.local", "PORT.lan:8090"):
+                self.assertTrue(sysinfo_server.host_allowed(host), host)
+            for host in ("", "evil.example", "evil.example:8090", "10.10.10.185.evil.example"):
+                self.assertFalse(sysinfo_server.host_allowed(host), host)
+
+    def test_origin_allowed(self):
+        ok = sysinfo_server.origin_allowed
+        self.assertTrue(ok(None, "10.0.0.2:8090"))
+        self.assertTrue(ok("http://10.0.0.2:8090", "10.0.0.2:8090"))
+        self.assertFalse(ok("http://evil.example", "10.0.0.2:8090"))
+        self.assertFalse(ok("http://10.0.0.2:9999", "10.0.0.2:8090"))
+        self.assertFalse(ok("null", "10.0.0.2:8090"))
+
+    def test_auth_ok(self):
+        import base64
+        good = "Basic " + base64.b64encode(b"any:s3cret").decode()
+        bad = "Basic " + base64.b64encode(b"any:wrong").decode()
+        self.assertTrue(sysinfo_server.auth_ok(None, password=""))
+        self.assertTrue(sysinfo_server.auth_ok(good, password="s3cret"))
+        self.assertFalse(sysinfo_server.auth_ok(bad, password="s3cret"))
+        self.assertFalse(sysinfo_server.auth_ok(None, password="s3cret"))
+        self.assertFalse(sysinfo_server.auth_ok("Basic !!!", password="s3cret"))
+
+    def test_csrf_eviction_keeps_the_newest_tokens(self):
+        with mock.patch.object(sysinfo_server, "CSRF_TOKENS",
+                               sysinfo_server.collections.OrderedDict()):
+            first = sysinfo_server._new_token()
+            tokens = [sysinfo_server._new_token() for _ in range(sysinfo_server.CSRF_MAX_TOKENS)]
+            self.assertFalse(sysinfo_server._check_token(first))
+            self.assertTrue(sysinfo_server._check_token(tokens[0]))
+            self.assertTrue(sysinfo_server._check_token(tokens[-1]))
+            self.assertFalse(sysinfo_server._check_token(""))
+
+    def test_instance_list_is_cached_and_invalidated(self):
+        runs = []
+
+        def run():
+            runs.append(1)
+            return [{"name": "main"}]
+
+        sysinfo_server._invalidate_instances()
+        self.addCleanup(sysinfo_server._invalidate_instances)
+        with mock.patch.object(sysinfo_server, "_run_list_instances", side_effect=run):
+            sysinfo_server.list_instances()
+            data = sysinfo_server.list_instances()
+            data[0]["name"] = "mutated"
+            self.assertEqual(sysinfo_server.list_instances()[0]["name"], "main")
+            self.assertEqual(len(runs), 1)
+            sysinfo_server._invalidate_instances()
+            sysinfo_server.list_instances()
+            self.assertEqual(len(runs), 2)
+
+    def test_instance_subprocess_gets_double_dash(self):
+        proc = mock.Mock(returncode=0, stdout="{}", stderr="")
+        with mock.patch.object(sysinfo_server.subprocess, "run", return_value=proc) as run:
+            sysinfo_server.create_instance("lab")
+            sysinfo_server.destroy_instance("lab")
+        self.assertEqual(run.call_args_list[0].args[0][-3:], ["create", "--", "lab"])
+        self.assertEqual(run.call_args_list[1].args[0][-3:], ["destroy", "--", "lab"])
+
+
+class TestGatesHTTP(unittest.TestCase):
+    def setUp(self):
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), sysinfo_server.Handler)
+        self.server.daemon_threads = True
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
+        patch = mock.patch.object(sysinfo_server, "orchestrator_targets", return_value=[])
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=2)
+
+    def _code(self, req):
+        try:
+            with request.urlopen(req, timeout=5) as r:
+                return r.status
+        except request.HTTPError as e:
+            return e.code
+
+    def test_rebound_host_is_refused(self):
+        req = request.Request(self.base + "/", headers={"Host": "evil.example"})
+        self.assertEqual(self._code(req), 421)
+
+    def test_cross_origin_post_is_refused_even_with_a_token(self):
+        token = sysinfo_server._new_token()
+        req = request.Request(self.base + "/api/orchestrator/main", data=b"{}", method="POST",
+                              headers={"X-CSRF-Token": token,
+                                       "Origin": "http://evil.example"})
+        self.assertEqual(self._code(req), 403)
+
+    def test_password_is_enforced_when_set(self):
+        import base64
+        with mock.patch.object(sysinfo_server, "WEBUI_PASSWORD", "s3cret"):
+            self.assertEqual(self._code(request.Request(self.base + "/api/orchestrator")), 401)
+            auth = "Basic " + base64.b64encode(b"admin:s3cret").decode()
+            req = request.Request(self.base + "/api/orchestrator",
+                                  headers={"Authorization": auth})
+            self.assertEqual(self._code(req), 200)
+
+
+class TestConsoleHTTP(unittest.TestCase):
+    """The five-view console API: status, env, restart, logs, test, activity."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.d = self.tmp.name
+        self.env_file = os.path.join(self.d, "diyport.env")
+        with open(os.path.join(self.d, "runtime.json"), "w") as f:
+            json.dump({"written_at": "2026-12-05T12:00:00Z", "cameras": {
+                "cam-1": {"online": True, "fps": 10, "inference_ms": 20,
+                          "detections": {"person": 2}, "plates_read": 1,
+                          "faces_matched": 0}}}, f)
+        orch_settings.save(self.d, endpoint="https://orch.example/api/v1/report",
+                           report_key="diyo_report", control_key="",
+                           interval=30, ca="", allow_env=False)
+        camera_list = [{"id": "cam-1", "name": "Front", "online": True, "fps": 10,
+                        "inference_ms": 20, "frames": 100,
+                        "detections": {"person": 2}, "plates_read": 1,
+                        "faces_matched": 0}]
+        self.target = {
+            "name": "main", "state_dir": self.d, "mode": "macvlan", "running": True,
+            "ip": "192.0.2.10", "device_id": "dev", "firmware": "5.1",
+            "hostname": "diyport", "adopted": True,
+            "console": "console.example:7442", "cameras": 1, "cameras_online": 1,
+            "camera_list": camera_list, "runtime_age": 5,
+            "orchestrator": orch_settings.summary(self.d, allow_env=False),
+            "last": orch_settings.read_status(self.d),
+        }
+        self.patches = [
+            mock.patch.object(sysinfo_server, "orchestrator_targets",
+                              return_value=[self.target]),
+            mock.patch.object(sysinfo_server, "UI_TOKEN", "tok"),
+            mock.patch.object(sysinfo_server, "WEBUI_PASSWORD", None),
+            mock.patch.object(sysinfo_server.targets, "detect", return_value={
+                "kind": "standalone", "label": "Standalone", "env_file": self.env_file,
+                "env_writable": True, "restart": "manual", "note": "",
+                "unit": "", "instance": "main"}),
+            mock.patch.object(sysinfo_server.targets, "service_rows", return_value=[]),
+            mock.patch.object(sysinfo_server, "collect_web_stats",
+                              return_value={"cpu_percent": 1.0}),
+        ]
+        for patch in self.patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), sysinfo_server.Handler)
+        self.server.daemon_threads = True
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
+        self.csrf = sysinfo_server._new_token()
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=2)
+
+    def _get(self, path, token=None):
+        headers = {"X-UI-Token": token} if token else {}
+        req = request.Request(self.base + path, headers=headers)
+        try:
+            with request.urlopen(req, timeout=5) as r:
+                return r.status, json.load(r)
+        except request.HTTPError as e:
+            return e.code, json.load(e)
+
+    def _post(self, path, body, token="tok"):
+        headers = {"Content-Type": "application/json", "X-CSRF-Token": self.csrf}
+        if token:
+            headers["X-UI-Token"] = token
+        req = request.Request(self.base + path, data=json.dumps(body).encode(),
+                              method="POST", headers=headers)
+        try:
+            with request.urlopen(req, timeout=5) as r:
+                return r.status, json.load(r)
+        except request.HTTPError as e:
+            return e.code, json.load(e)
+
+    def test_status(self):
+        code, data = self._get("/api/status?instance=main")
+        self.assertEqual(code, 200)
+        self.assertEqual(data["instance"]["name"], "main")
+        self.assertEqual(data["target"]["kind"], "standalone")
+        self.assertIn("detector", [m["id"] for m in data["modules"]])
+        self.assertEqual(data["cameras"][0]["detections"]["person"], 2)
+        self.assertEqual(data["totals"]["plates_read"], 1)
+
+    def test_status_unknown_instance(self):
+        code, _ = self._get("/api/status?instance=nope")
+        self.assertEqual(code, 404)
+
+    def test_env_requires_token(self):
+        code, _ = self._post("/api/env",
+                             {"instance": "main",
+                              "values": {"AIPORT_FACE_THRESH": "0.9"}}, token="")
+        self.assertEqual(code, 401)
+
+    def test_env_saves_and_validates(self):
+        code, data = self._post("/api/env", {
+            "instance": "main", "values": {"AIPORT_FACE_THRESH": "0.9"}})
+        self.assertEqual(code, 200)
+        self.assertEqual(data["changed"], ["AIPORT_FACE_THRESH"])
+        with open(self.env_file) as f:
+            self.assertIn("AIPORT_FACE_THRESH=0.9", f.read())
+        self.assertEqual(os.stat(self.env_file).st_mode & 0o777, 0o600)
+        code, data = self._post("/api/env", {
+            "instance": "main", "values": {"AIPORT_NOT_REAL": "1"}})
+        self.assertEqual(code, 400)
+        self.assertIn("unknown", data["error"])
+
+    def test_restart(self):
+        with mock.patch.object(sysinfo_server.targets, "restart", return_value={
+                "ok": True, "scheduled": False, "message": "saved"}):
+            code, data = self._post("/api/restart", {"instance": "main"})
+        self.assertEqual(code, 200)
+        self.assertEqual(data["restart"]["message"], "saved")
+
+    def test_logs_need_a_token(self):
+        code, _ = self._get("/api/logs?instance=main&name=instance")
+        self.assertEqual(code, 401)
+        with mock.patch.object(sysinfo_server.targets, "logs", return_value={
+                "ok": True, "text": "line", "source": "test"}):
+            code, data = self._get("/api/logs?instance=main&name=instance", token="tok")
+        self.assertEqual(code, 200)
+        self.assertEqual(data["text"], "line")
+
+    def test_activity_clear(self):
+        sysinfo_server.activity.record(self.d, "detections")
+        code, _ = self._post("/api/activity/clear", {"instance": "main"})
+        self.assertEqual(code, 200)
+        self.assertFalse(os.path.exists(os.path.join(self.d, "activity.jsonl")))
+
+    def test_path_test(self):
+        with mock.patch.object(sysinfo_server.targets, "test_path", return_value={
+                "ok": True, "kind": "file", "size": 1}):
+            code, data = self._post("/api/test", {
+                "instance": "main", "kind": "path", "value": "/tmp/x"})
+        self.assertEqual(code, 200)
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["kind"], "file")
+
+
 if __name__ == "__main__":
     unittest.main()

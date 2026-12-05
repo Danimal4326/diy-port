@@ -5,12 +5,24 @@
 The retrievals never log the key, the Authorization header or the body. Each
 call takes an injectable urlopen so the tests do not need a network.
 """
+import ipaddress
 import json
 import os
 import ssl
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from urllib import error, parse, request
 
 DEFAULT_TIMEOUT = 10
+MAX_RETRY_AFTER = 900
+LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost"}
+SHARED_NETWORK = ipaddress.ip_network("100.64.0.0/10")
+PRIVATE_NETWORKS = (
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.168.0.0/16"),
+    ipaddress.ip_network("fc00::/7"),
+)
 
 
 class OrchestratorError(Exception):
@@ -38,16 +50,56 @@ def ssl_context(ca_file=None):
     return ssl.create_default_context()
 
 
+class _NoRedirect(request.HTTPRedirectHandler):
+    """Refuse redirects: urllib forwards the Authorization header to any new
+    host (https -> http included), which would hand the bearer key away."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None  # urllib then raises HTTPError with the 3xx status
+
+
+def urlopen(req, timeout=DEFAULT_TIMEOUT, context=None):
+    """urllib.request.urlopen without redirect following."""
+    opener = request.build_opener(request.HTTPSHandler(context=context), _NoRedirect())
+    return opener.open(req, timeout=timeout)
+
+
+def _http_allowed(hostname):
+    """Plain HTTP is acceptable only on localhost or a literal loopback,
+    RFC 1918, IPv6 private or 100.64.0.0/10 address. Hostnames, link-local and
+    public addresses need HTTPS or DIY_ORCHESTRATOR_ALLOW_HTTP=1."""
+    if not hostname:
+        return False
+    if hostname.lower() in LOOPBACK_HOSTS:
+        return True
+    if os.environ.get("DIY_ORCHESTRATOR_ALLOW_HTTP") in ("1", "true", "yes", "on"):
+        return True
+    try:
+        addr = ipaddress.ip_address(hostname)
+    except ValueError:
+        return False
+    if addr.version == 6 and addr.ipv4_mapped:
+        addr = addr.ipv4_mapped
+    return (addr.is_loopback or addr in SHARED_NETWORK
+            or any(addr in network for network in PRIVATE_NETWORKS))
+
+
 def validate_url(raw):
-    """An absolute http(s) URL without credentials, a query or a fragment."""
+    """An absolute URL without credentials, a query or a fragment. HTTPS is
+    accepted anywhere; plain HTTP only on literal loopback/private/CGNAT
+    addresses, or with DIY_ORCHESTRATOR_ALLOW_HTTP=1."""
     parts = parse.urlsplit(raw or "")
     if parts.username or parts.password:
         raise ValueError("orchestrator URL must not contain credentials")
     if parts.query or parts.fragment:
         raise ValueError("orchestrator URL must not contain a query or fragment")
-    if parts.scheme in ("http", "https") and parts.hostname:
+    if parts.scheme == "https" and parts.hostname:
         return
-    raise ValueError("orchestrator URL must be an http(s) URL with a host")
+    if parts.scheme == "http" and _http_allowed(parts.hostname):
+        return
+    raise ValueError(
+        "orchestrator URL must use https (plain http only on a literal "
+        "loopback/private address; set DIY_ORCHESTRATOR_ALLOW_HTTP=1 to override)")
 
 
 def report_config_from_env():
@@ -108,16 +160,31 @@ def commands_url_from_env(report_endpoint):
 
 def _retry_after(headers):
     raw = headers.get("Retry-After") if headers else None
+    if not raw:
+        return None
     try:
-        return max(1, int(raw))
+        return min(MAX_RETRY_AFTER, max(1, int(raw)))
+    except (TypeError, ValueError):
+        pass
+    try:
+        when = parsedate_to_datetime(raw)
     except (TypeError, ValueError):
         return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    seconds = int((when - datetime.now(timezone.utc)).total_seconds())
+    return min(MAX_RETRY_AFTER, max(1, seconds)) if seconds > 0 else None
 
 
 def _raise_for_status(status, body, headers=None):
     if 200 <= status < 300:
         return
     text = (body or b"").decode("utf-8", "replace")[:512]
+    if 300 <= status < 400:
+        location = (headers or {}).get("Location") if headers else None
+        raise OrchestratorError(
+            f"HTTP {status}: redirect to {location or 'another URL'} refused; "
+            "set the endpoint to the final URL", status)
     if status == 401:
         raise Unauthorized("unauthorized", status)
     if status == 429:
@@ -127,9 +194,10 @@ def _raise_for_status(status, body, headers=None):
     raise OrchestratorError(f"HTTP {status}: {text}", status)
 
 
-def _call(req, ca_file, timeout, urlopen):
+def _call(req, ca_file, timeout, opener):
+    opener = opener or urlopen
     try:
-        with urlopen(req, timeout=timeout, context=ssl_context(ca_file)) as resp:
+        with opener(req, timeout=timeout, context=ssl_context(ca_file)) as resp:
             body = resp.read(1 << 20)
             return resp.status, body, resp.headers
     except error.HTTPError as e:
@@ -155,7 +223,7 @@ def reported_camera_names(response):
     return names
 
 
-def post_report(cfg, payload, timeout=DEFAULT_TIMEOUT, urlopen=request.urlopen):
+def post_report(cfg, payload, timeout=DEFAULT_TIMEOUT, urlopen=None):
     body = json.dumps(payload, separators=(",", ":")).encode()
     req = request.Request(cfg["endpoint"], data=body, method="POST", headers={
         "Authorization": "Bearer " + cfg["key"],
@@ -172,7 +240,7 @@ def post_report(cfg, payload, timeout=DEFAULT_TIMEOUT, urlopen=request.urlopen):
 
 
 def get_command(commands_url, key, ca_file=None, timeout=DEFAULT_TIMEOUT,
-                urlopen=request.urlopen):
+                urlopen=None):
     req = request.Request(commands_url, method="GET", headers={
         "Authorization": "Bearer " + key,
         "Accept": "application/json",
@@ -183,15 +251,21 @@ def get_command(commands_url, key, ca_file=None, timeout=DEFAULT_TIMEOUT,
     _raise_for_status(status, body, headers)
     try:
         decoded = json.loads(body or b"{}")
-    except json.JSONDecodeError as e:
+    except (ValueError, UnicodeDecodeError) as e:
         raise Invalid("invalid command response") from e
+    if not isinstance(decoded, dict):
+        raise Invalid("invalid command response: not an object")
     if "command" in decoded:
-        return decoded.get("command")
+        decoded = decoded.get("command")
+        if decoded is None:
+            return None
+        if not isinstance(decoded, dict):
+            raise Invalid("invalid command response: command is not an object")
     return decoded or None
 
 
 def post_result(commands_url, key, command_id, status, result=None, error_text=None,
-                ca_file=None, timeout=DEFAULT_TIMEOUT, urlopen=request.urlopen):
+                ca_file=None, timeout=DEFAULT_TIMEOUT, urlopen=None):
     url = commands_url.rstrip("/") + "/" + parse.quote(str(command_id), safe="") + "/result"
     body = json.dumps({
         "status": status,

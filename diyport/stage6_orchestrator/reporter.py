@@ -53,8 +53,9 @@ def _storage(state_dir):
         st = os.statvfs(state_dir)
     except OSError:
         return None
+    # Same formula as the local web UI (sysinfo_server._storage_stats): total - available.
     total = st.f_blocks * st.f_frsize
-    used = (st.f_blocks - st.f_bfree) * st.f_frsize
+    used = total - st.f_bavail * st.f_frsize
     return {"total_bytes": total, "used_bytes": used}
 
 
@@ -109,8 +110,8 @@ def _outage_summary(status, now):
     }
 
 
-def _record_outage_failure(state_dir, err):
-    status = settings.read_status(state_dir)
+def _outage_failure_fields(status, err):
+    """Status fields that record one more failed transport attempt."""
     fields = {
         "outage_active": True,
         "outage_failures": int(status.get("outage_failures") or 0) + 1,
@@ -119,89 +120,104 @@ def _record_outage_failure(state_dir, err):
     if not status.get("outage_active"):
         fields["outage_start"] = _now()
         fields["outage_restarted"] = False
-    settings.write_status(state_dir, **fields)
+    return fields
 
 
-def _clear_outage(state_dir):
-    settings.write_status(
-        state_dir,
-        outage_active=False,
-        outage_start="",
-        outage_failures=0,
-        outage_last_error="",
-        outage_restarted=False,
+OUTAGE_CLEARED = {
+    "outage_active": False,
+    "outage_start": "",
+    "outage_failures": 0,
+    "outage_last_error": "",
+    "outage_restarted": False,
+}
+
+
+class _LoopState:
+    def __init__(self):
+        self.backoff = 30
+        self.last_error = None
+
+
+def _report_cycle(state_dir, identity, console_host, started_epoch, loop):
+    """One load/build/post round. Returns the seconds to wait before the next one.
+
+    The status file is written once per cycle (SD-card friendly)."""
+    settings_cfg, err = settings.load(state_dir)
+    if err:
+        if err != loop.last_error:
+            log.warning("report: %s", err)
+            loop.last_error = err
+        return 10
+    if not settings_cfg:
+        return 10
+    loop.last_error = None
+
+    runtime = read_runtime(state_dir)
+    try:
+        host = _host_metrics(state_dir)
+    except Exception as e:  # noqa: BLE001 - a metrics failure must not stop reports
+        log.warning("host metrics unavailable: %s", e)
+        host = {}
+    capabilities = control.CAPABILITIES if settings_cfg.get("control_key") else []
+    status = settings.read_status(state_dir)
+    attempt = _now()
+    report = payload.build_report(
+        runtime=runtime,
+        host=host,
+        identity=identity,
+        adopted=config.is_adopted(state_dir),
+        console=console_host,
+        capabilities=capabilities,
+        started_epoch=started_epoch,
+        outage=_outage_summary(status, attempt),
     )
+    fields = {"last_attempt": attempt, "target": settings_cfg["endpoint"]}
+    try:
+        _, response = client.post_report(_post_cfg(settings_cfg), report)
+    except client.Unauthorized:
+        log.warning("report: unauthorized; check the report key")
+        settings.write_status(state_dir, **fields, last_status=401, last_error="unauthorized")
+        return 300
+    except client.RateLimited as e:
+        settings.write_status(state_dir, **fields, last_status=429, last_error="rate limited")
+        return e.retry_after or settings_cfg["interval"]
+    except client.Invalid as e:
+        log.warning("report: rejected: %s", e)
+        settings.write_status(state_dir, **fields, last_status=e.status or 400,
+                              last_error=str(e))
+        return settings_cfg["interval"]
+    except Exception as e:  # noqa: BLE001 - network/TLS errors
+        log.warning("report: post failed: %s", e)
+        settings.write_status(state_dir, **fields, **_outage_failure_fields(status, e),
+                              last_status=getattr(e, "status", None) or 0,
+                              last_error=str(e))
+        wait = max(30, min(300, loop.backoff))
+        loop.backoff = min(loop.backoff * 2, 300)
+        return wait
+
+    loop.backoff = 30
+    fields.update(last_success=_now(), last_status=202, last_error="",
+                  camera_names=client.reported_camera_names(response))
+    if status.get("outage_active"):
+        fields.update(OUTAGE_CLEARED)
+    settings.write_status(state_dir, **fields)
+    return settings_cfg["interval"]
 
 
 def report_loop(state_dir, identity, console_host, started_epoch, stop):
-    backoff = 30
-    last_error = None
-    persisted = settings.read_status(state_dir)
-    if persisted.get("outage_active"):
-        settings.write_status(state_dir, outage_restarted=True)
+    loop = _LoopState()
+    try:
+        if settings.read_status(state_dir).get("outage_active"):
+            settings.write_status(state_dir, outage_restarted=True)
+    except OSError as e:
+        log.warning("report: cannot update the status file: %s", e)
     while not stop.is_set():
-        settings_cfg, err = settings.load(state_dir)
-        if err:
-            if err != last_error:
-                log.warning("report: %s", err)
-                last_error = err
-            stop.wait(10)
-            continue
-        if not settings_cfg:
-            stop.wait(10)
-            continue
-        last_error = None
-
-        runtime = read_runtime(state_dir)
         try:
-            host = _host_metrics(state_dir)
-        except Exception as e:  # noqa: BLE001 - a metrics failure must not stop reports
-            log.warning("host metrics unavailable: %s", e)
-            host = {}
-        capabilities = control.CAPABILITIES if settings_cfg.get("control_key") else []
-        status = settings.read_status(state_dir)
-        report = payload.build_report(
-            runtime=runtime,
-            host=host,
-            identity=identity,
-            adopted=config.is_adopted(state_dir),
-            console=console_host,
-            capabilities=capabilities,
-            started_epoch=started_epoch,
-            outage=_outage_summary(status, _now()),
-        )
-        settings.write_status(state_dir, last_attempt=_now(),
-                              target=settings_cfg["endpoint"])
-        try:
-            _, response = client.post_report(_post_cfg(settings_cfg), report)
-        except client.Unauthorized:
-            log.warning("report: unauthorized; check the report key")
-            settings.write_status(state_dir, last_status=401, last_error="unauthorized")
-            stop.wait(300)
-            continue
-        except client.RateLimited as e:
-            settings.write_status(state_dir, last_status=429, last_error="rate limited")
-            stop.wait(e.retry_after or settings_cfg["interval"])
-            continue
-        except client.Invalid as e:
-            log.warning("report: rejected: %s", e)
-            settings.write_status(state_dir, last_status=400, last_error=str(e))
-            stop.wait(settings_cfg["interval"])
-            continue
-        except Exception as e:  # noqa: BLE001 - network/TLS errors
-            log.warning("report: post failed: %s", e)
-            _record_outage_failure(state_dir, e)
-            settings.write_status(state_dir, last_status=0, last_error=str(e))
-            stop.wait(max(30, min(300, backoff)))
-            backoff = min(backoff * 2, 300)
-            continue
-
-        backoff = 30
-        settings.write_status(state_dir, last_success=_now(), last_status=202, last_error="",
-                              camera_names=client.reported_camera_names(response))
-        if status.get("outage_active"):
-            _clear_outage(state_dir)
-        stop.wait(settings_cfg["interval"])
+            wait = _report_cycle(state_dir, identity, console_host, started_epoch, loop)
+        except Exception:  # noqa: BLE001 - one bad cycle must not end reporting
+            log.exception("report: cycle failed")
+            wait = 30
+        stop.wait(wait)
 
 
 def main():
@@ -228,7 +244,10 @@ def main():
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
 
-    loaded, err = settings.load(state_dir)
+    try:
+        loaded, err = settings.load(state_dir)
+    except Exception as e:  # noqa: BLE001 - the loops retry; never exit run_all over it
+        loaded, err = None, str(e)
     if err:
         log.warning("orchestrator settings: %s", err)
     elif not loaded:

@@ -32,7 +32,7 @@ INSTANCES_DIR = os.path.join(HERE, "instances")
 REGISTRY_PATH = os.path.join(INSTANCES_DIR, "registry.json")
 SYSTEMD_DIR = "/etc/systemd/system"
 
-NAME_RE = re.compile(r"^[a-zA-Z0-9_-]{1,12}$")
+NAME_RE = re.compile(r"^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,11}$")  # never starts with "-"
 DHCP_TIMEOUT_S = 20
 
 
@@ -182,6 +182,7 @@ def _build_unit(entry):
         "[Service]",
         "Type=simple",
         f"WorkingDirectory={HERE}",
+        f"EnvironmentFile=-{entry['state_dir']}/diyport.env",
         *pre_lines,
         f"ExecStart={exec_start}",
         *post_lines,
@@ -223,7 +224,7 @@ def refresh_instance(name):
 def create_instance(name, parent_iface=None, ip=None, netmask=None, gateway=None, mac=None):
     if not NAME_RE.match(name):
         raise InstanceError(
-            "name must be 1-12 characters, letters/digits/-/_ only (kept short: "
+            "name must be 1-12 characters, letters/digits/-/_ only, not starting with - (kept short: "
             "it becomes part of a Linux interface name, 15-char hard limit)")
     reg = _load_registry()
     if name in reg:

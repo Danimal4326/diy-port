@@ -9,6 +9,7 @@ import ipaddress
 import json
 import logging
 import os
+import re
 import ssl
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -203,6 +204,45 @@ def commands_endpoint_from_env():
 def commands_url_from_env(report_endpoint):
     """Derive the commands URL from the report URL, or use an explicit one."""
     return commands_url(report_endpoint, commands_endpoint_from_env())
+
+
+def enroll_url(report_endpoint):
+    """Derive the one-time enrollment URL from a report endpoint."""
+    validate_url(report_endpoint)
+    parts = parse.urlsplit(report_endpoint)
+    path = parts.path.rstrip("/")
+    if not path.endswith("/api/v1/report"):
+        raise ValueError("DIY_ORCHESTRATOR_ENDPOINT must end in /api/v1/report")
+    path = path[: -len("/report")] + "/enroll"
+    return parse.urlunsplit((parts.scheme, parts.netloc, path, "", ""))
+
+
+def post_enroll(report_endpoint, token, ca_file=None, timeout=DEFAULT_TIMEOUT,
+                urlopen=None):
+    """Redeem a one-time adoption token. The token is never logged."""
+    token = (token or "").strip()
+    if not re.fullmatch(r"diyoe_[A-Za-z0-9_-]+", token):
+        raise ValueError("adoption token must start with diyoe_ and contain only URL-safe characters")
+    body = json.dumps({"token": token}, separators=(",", ":")).encode()
+    req = request.Request(enroll_url(report_endpoint), data=body, method="POST", headers={
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+    })
+    status, response, headers = _call(req, ca_file, timeout, urlopen)
+    _raise_for_status(status, response, headers)
+    try:
+        decoded = json.loads(response or b"{}")
+    except (ValueError, UnicodeDecodeError) as e:
+        raise Invalid("invalid enrollment response") from e
+    if not isinstance(decoded, dict) or decoded.get("schema") != "diy.enroll/v1":
+        raise Invalid("invalid enrollment response")
+    project = decoded.get("project") or {}
+    kind = project.get("kind")
+    if kind and kind != "diy-port":
+        raise Invalid("enrollment token belongs to %s, not diy-port" % kind)
+    if not decoded.get("report_endpoint") or not decoded.get("report_key"):
+        raise Invalid("enrollment response is missing the report endpoint or key")
+    return decoded
 
 
 def _retry_after(headers):

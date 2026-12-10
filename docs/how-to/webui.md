@@ -95,6 +95,7 @@ Every `POST` needs `X-UI-Token` as well as the CSRF token.
 | GET | `/api/instances` | the managed instance list (unchanged) |
 | GET | `/api/orchestrator` | the per-instance orchestrator status (unchanged) |
 | POST | `/api/orchestrator/<name>` | save the orchestrator settings (unchanged) |
+| POST | `/api/orchestrator/<name>/adopt` | redeem a one-time adoption token and save the returned keys |
 | POST | `/api/instances/create` / `destroy` | create or tear down a macvlan instance |
 
 The env and test endpoints return `400` for an unknown key or a value outside the

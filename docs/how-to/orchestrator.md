@@ -6,8 +6,10 @@ automatically and idles until configured.
 
 ## Configure
 
-1. **Local web UI**: open `127.0.0.1:8090`, choose the instance and fill in the
-   orchestrator form. The endpoint and keys are written to
+1. **Local web UI**: open `127.0.0.1:8090`, choose the instance and either
+   paste a one-time `diyoe_` adoption token from the orchestrator's deployment
+   page, or fill in the endpoint and keys manually. The token is exchanged once
+   for the report and control keys; the keys are written to
    `<state-dir>/orchestrator.json` at 0600. The reporter reloads it on the next
    cycle, so no restart is needed.
 2. **Environment**: `DIYPORT_ORCHESTRATOR_ENDPOINT`,

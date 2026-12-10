@@ -376,10 +376,14 @@ pre.logs { background: var(--panel-2); border: 1px solid var(--line); border-rad
         <label>CA bundle
           <input name="ca" id="ca" placeholder="/path/to/orchestrator-ca.pem" spellcheck="false">
         </label>
+        <label class="wide">One-time adoption token
+          <input name="adopt_token" id="adopt_token" type="password" placeholder="diyoe_... (from the orchestrator deployment page)" autocomplete="off">
+        </label>
       </form>
       <label class="check"><input type="checkbox" id="clear_control_key"> Remove control key</label>
       <div class="actions">
-        <button type="button" class="primary" id="btn-orch">Save orchestrator</button>
+        <button type="button" class="primary" id="btn-orch-adopt">Adopt token</button>
+        <button type="button" id="btn-orch">Save manual keys</button>
         <button type="button" id="btn-orch-clear">Clear saved config</button>
         <button type="button" id="btn-orch-retry">Retry now</button>
         <span class="msg" id="save-msg"></span>
@@ -1022,6 +1026,30 @@ async function saveOrchestrator(clear) {
   }
 }
 
+async function adoptOrchestrator() {
+  const name = state.selected;
+  const token = ($("adopt_token").value || "").trim();
+  if (!name) { toast("save-msg", "select an instance first", "bad"); return; }
+  if (!token) { toast("save-msg", "enter the one-time adoption token", "bad"); return; }
+  try {
+    await api("/api/orchestrator/" + encodeURIComponent(name) + "/adopt", {
+      method: "POST",
+      body: JSON.stringify({
+        endpoint: $("endpoint").value.trim(),
+        token,
+        ca: $("ca").value.trim(),
+      }),
+    });
+    $("adopt_token").value = "";
+    $("report_key").value = "";
+    $("control_key").value = "";
+    toast("save-msg", "token redeemed; the reporter will use the stored keys", "ok");
+    await loadStatus();
+  } catch (e) {
+    toast("save-msg", e.message, "bad");
+  }
+}
+
 async function retryOrchestrator() {
   const name = state.selected;
   if (!name) { toast("save-msg", "select an instance first", "bad"); return; }
@@ -1133,6 +1161,7 @@ document.addEventListener("click", async (event) => {
   if (el.id === "btn-save") { await saveEdits(false, "mod-msg"); return; }
   if (el.id === "btn-apply") { await saveEdits(true, "mod-msg"); return; }
   if (el.id === "btn-discard") { state.edits = {}; state.dirty = false; toast("mod-msg", "discarded", ""); render(); return; }
+  if (el.id === "btn-orch-adopt") { await adoptOrchestrator(); return; }
   if (el.id === "btn-orch") { await saveOrchestrator(false); return; }
   if (el.id === "btn-orch-clear") { await saveOrchestrator(true); return; }
   if (el.id === "btn-orch-retry") { await retryOrchestrator(); return; }

@@ -194,6 +194,35 @@ class TestSettingsHTTP(unittest.TestCase):
         self.assertTrue(out["summary"]["report_key_set"])
         self.assertNotIn("diyo_report", json.dumps(out))
 
+    def test_adopt_redeems_a_token_and_hides_the_keys(self):
+        token = sysinfo_server._new_token()
+        enrolled = {
+            "schema": "diy.enroll/v1",
+            "report_endpoint": "https://orch.example/api/v1/report",
+            "report_key": "diyo_report",
+            "control_key": "diyo_control",
+            "interval_seconds": 15,
+        }
+        with mock.patch.object(sysinfo_server.orchestrator_client, "post_enroll",
+                               return_value=enrolled) as redeem:
+            body = json.dumps({
+                "endpoint": "https://orch.example/api/v1/report",
+                "token": "diyoe_test_token",
+                "ca": "",
+            }).encode()
+            req = request.Request(self.base + "/api/orchestrator/main/adopt",
+                                  data=body, method="POST",
+                                  headers={"Content-Type": "application/json",
+                                           "X-CSRF-Token": token, "X-UI-Token": "tok"})
+            with request.urlopen(req, timeout=5) as r:
+                out = json.load(r)
+        self.assertTrue(out["ok"])
+        self.assertTrue(out["summary"]["report_key_set"])
+        self.assertTrue(out["summary"]["control_key_set"])
+        self.assertNotIn("diyo_report", json.dumps(out))
+        self.assertNotIn("diyo_control", json.dumps(out))
+        redeem.assert_called_once()
+
     def test_save_accepts_a_non_loopback_client(self):
         # Containers and port forwards reach the server from a bridge address, not
         # loopback; the CSRF and access tokens are the gates.
@@ -463,7 +492,7 @@ class TestConsoleHTTP(unittest.TestCase):
     def test_management_posts_require_the_token(self):
         paths = ("/api/instances/create", "/api/instances/destroy",
                  "/api/orchestrator/main", "/api/orchestrator/main/clear",
-                 "/api/orchestrator/main/retry")
+                 "/api/orchestrator/main/retry", "/api/orchestrator/main/adopt")
         saved = orch_settings.summary(self.d, allow_env=False)
         with mock.patch.object(sysinfo_server, "create_instance") as create, \
                 mock.patch.object(sysinfo_server, "destroy_instance") as destroy:

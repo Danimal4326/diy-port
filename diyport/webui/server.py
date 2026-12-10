@@ -932,6 +932,39 @@ class Handler(BaseHTTPRequestHandler):
                     orchestrator_settings.request_retry(state_dir)
                     self._send_json({"ok": True})
                     return
+                if parts[3] == "adopt":
+                    endpoint = str(payload.get("endpoint") or "").strip()
+                    token = str(payload.get("token") or "").strip()
+                    ca = str(payload.get("ca") or "").strip()
+                    if ca and not os.path.isfile(ca):
+                        self._send_json({"error": "CA bundle path does not exist"}, status=400)
+                        return
+                    try:
+                        enrolled = orchestrator_client.post_enroll(endpoint, token, ca)
+                    except (ValueError, orchestrator_client.OrchestratorError) as e:
+                        self._send_json({"error": str(e)}, status=400)
+                        return
+                    _, err = orchestrator_settings.save(
+                        state_dir,
+                        endpoint=enrolled.get("report_endpoint", ""),
+                        report_key=enrolled.get("report_key", ""),
+                        control_key=enrolled.get("control_key", ""),
+                        interval=enrolled.get("interval_seconds")
+                        or orchestrator_settings.DEFAULT_INTERVAL,
+                        ca=ca,
+                        allow_env=False,
+                    )
+                    if err:
+                        self._send_json({
+                            "error": "the token was redeemed but saving the keys failed: " + err,
+                        }, status=400)
+                        return
+                    orchestrator_settings.request_retry(state_dir)
+                    self._send_json({
+                        "ok": True,
+                        "summary": orchestrator_settings.summary(state_dir, allow_env=False),
+                    })
+                    return
                 if parts[3] != "clear":
                     self.send_response(404)
                     self.end_headers()

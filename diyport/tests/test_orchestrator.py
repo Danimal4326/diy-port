@@ -241,6 +241,39 @@ class TestClientConfig(unittest.TestCase):
         self.assertEqual(status, 202)
         self.assertEqual(client.reported_camera_names(body), {"020000000001": "Driveway"})
 
+    def test_post_enroll_redeems_a_one_time_token(self):
+        class Response:
+            status = 200
+            headers = {}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self, _n):
+                return json.dumps({
+                    "schema": "diy.enroll/v1",
+                    "report_endpoint": "http://192.0.2.10:8099/api/v1/report",
+                    "report_key": "diyo_report",
+                    "control_key": "diyo_control",
+                    "interval_seconds": 15,
+                }).encode()
+
+        seen = {}
+
+        def fake_urlopen(req, **kwargs):
+            seen["body"] = json.loads(req.data)
+            return Response()
+
+        enrolled = client.post_enroll(
+            "http://10.10.100.210:8099/api/v1/report", "diyoe_test_token",
+            urlopen=fake_urlopen)
+        self.assertEqual(seen["body"], {"token": "diyoe_test_token"})
+        self.assertEqual(enrolled["report_key"], "diyo_report")
+        self.assertEqual(enrolled["control_key"], "diyo_control")
+
     def test_integration_boundary_errors_are_distinct(self):
         with self.assertRaises(client.UnknownIntegration) as ctx:
             client._raise_for_status(422, b'{"error":{"code":"unknown_integration"}}')

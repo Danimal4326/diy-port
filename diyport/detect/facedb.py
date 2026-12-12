@@ -4,7 +4,7 @@
 
 The download is a tar of `known/uiface.json` (subject, instance and name maps) and
 `known/uiface.db`. Protect enrols the embedding the device sent, so for diy-port the vectors
-are SFace's 128 floats and compare directly with diy-port's own (docs/protect-face-matching.md).
+are SFace's 128 floats and compare directly with diy-port's own (docs/reference/protect-face-matching.md).
 
 `uiface.db` is an Annoy index (the AI Port firmware's `LoadEmbeddingData` calls Annoy's load)
 of 512-float items with the dot metric: 2 064-byte nodes, item i (instance i) at byte i * 2064,

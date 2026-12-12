@@ -3,7 +3,7 @@
 Status: proposed (2026-10-20), not implemented, and not needed while the diy-port host
 is NTP-synced: two NTP clocks on a LAN are normally within a few to tens of ms, less
 than one detection frame. Do this if the host can't run NTP or drifts from the console.
-For what does improve accuracy, see [frame-timestamps.md](frame-timestamps.md) (change 3; change 4 was tested and doesn't help).
+For what does improve accuracy, see [frame-timestamps.md](../explanation/frame-timestamps.md) (change 3; change 4 was tested and doesn't help).
 
 diy-port stamps every event with its host's clock. Real UniFi cameras and the AI Port
 sync their clock with Protect over the avclient WebSocket before saying hello, and again

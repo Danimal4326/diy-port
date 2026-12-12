@@ -15,10 +15,10 @@ hands it an RTSP stream, and it pushes smart-detect events back.
 
 | # | Interface | Direction | Transport | Code |
 |---|-----------|-----------|-----------|------|
-| 1 | UBNT discovery | console → device, reply back | UDP/10001 (multicast `233.89.188.1`) | [discovery.py](../diyport/protocol/discovery.py) |
-| 2 | Device control API | console → device | HTTPS :443 (self-signed) | [http_api.py](../diyport/protocol/adopt_http.py) |
-| 3 | `ucp4` management channel | device → console | mTLS WebSocket `wss://<console>:7442/`, subprotocol `ucp4` | [ucp4_client.py](../diyport/protocol/ucp4/client.py) |
-| 4 | Classic avclient channel | device → console | mTLS WebSocket `wss://<console>:7442/camera/1.0/ws`, subprotocol `secure_transfer` | [avclient.py](../diyport/protocol/avclient.py) |
+| 1 | UBNT discovery | console → device, reply back | UDP/10001 (multicast `233.89.188.1`) | [discovery.py](../../diyport/protocol/discovery.py) |
+| 2 | Device control API | console → device | HTTPS :443 (self-signed) | [http_api.py](../../diyport/protocol/adopt_http.py) |
+| 3 | `ucp4` management channel | device → console | mTLS WebSocket `wss://<console>:7442/`, subprotocol `ucp4` | [ucp4_client.py](../../diyport/protocol/ucp4/client.py) |
+| 4 | Classic avclient channel | device → console | mTLS WebSocket `wss://<console>:7442/camera/1.0/ws`, subprotocol `secure_transfer` | [avclient.py](../../diyport/protocol/avclient.py) |
 | 5 | Video in | device → console | RTSP `rtsp://<console>:7447/<uri>` (TCP) | `avclient._start_stream` |
 | 6 | Snapshot upload / face DB | device → console | HTTPS POST/GET to a URL the console supplies, mTLS | `avclient._upload_snapshot`, `_download_face_db` |
 
@@ -214,7 +214,7 @@ URLs from it, and the device's own IP left paired cameras without thumbnails.
 
 | `functionName` | What it means | Device reply / action |
 |----------------|---------------|-----------------------|
-| `UiStreamControl` | **Pair/unpair a camera.** Payload `deviceID` (paired camera's MAC), `streaming`, `ip`, `port` (7447), `uri`, `width`, `height`, `fps`. | Start/stop the RTSP pull + detector, reply `{"status":"started"|"stopped","usedPoints":N}`. `usedPoints` is the total over active streams, using the real device's per-stream points (2 / 2.5 / 5 / 10 by width × height × fps; see [aiport-firmware-notes.md](aiport-firmware-notes.md#measured-stream-points)). It **must be on every reply**, start and stop, or re-pairing fails with `estimated_capacity_exceeded`. Then sends `EventAIPortStatus` and (on start) `EventFeatureFlagsUpdated`. Re-issues keep existing tracks. |
+| `UiStreamControl` | **Pair/unpair a camera.** Payload `deviceID` (paired camera's MAC), `streaming`, `ip`, `port` (7447), `uri`, `width`, `height`, `fps`. | Start/stop the RTSP pull + detector, reply `{"status":"started"|"stopped","usedPoints":N}`. `usedPoints` is the total over active streams, using the real device's per-stream points (2 / 2.5 / 5 / 10 by width × height × fps; see [aiport-firmware-notes.md](../explanation/aiport-firmware-notes.md#measured-stream-points)). It **must be on every reply**, start and stop, or re-pairing fails with `estimated_capacity_exceeded`. Then sends `EventAIPortStatus` and (on start) `EventFeatureFlagsUpdated`. Re-issues keep existing tracks. |
 | `GetStreamList` | Asked on every connect. A non-empty list makes the console send `ResetAIPortStreams` before re-issuing `UiStreamControl`. | `{"list": [{"deviceID", "points"}]}` for each active stream |
 | `GetUiStreamPoints` | Cost of proposed streams: `list` of `{deviceID, width, height, fps}`. | `{"list": [{"deviceID", "points"}]}`; invalid entries skipped |
 | `ResetAIPortStreams` | Stop every stream (console, firmware ≥ 4.75.6). | Stops all pulls and detectors but keeps track state, since `UiStreamControl` follows straight away; reply `{}` |
@@ -396,7 +396,7 @@ best-scoring frame; `..._fullfov.jpg` names get the whole frame.
    `UiStreamControl`, and detection events start flowing.
 5. **Un-adopt.** `ResetToDefaults` clears `adopt_state.json`; everything drops back to 1.
 
-All five processes are started together by [run_all.py](../diyport/run_all.py) and
+All five processes are started together by [run_all.py](../../diyport/run_all.py) and
 share the state dir (`--state-dir`):
 
 | File | Written by | Read by |

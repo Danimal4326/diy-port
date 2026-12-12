@@ -53,7 +53,7 @@ Done: `_protect_foot` in `avclient.py`; the three recorded clips still replay to
 - `_is_outside_detect_zones` and `_is_excluded` test `(x + w/2, y + h)` instead of the centre,
   in Protect's coordinate space as now. Line crossing keeps using the centre path (Frigate does
   the same: zones use the bottom-centre, the path uses centroids).
-- Open question: what the real AI Port uses. `docs/aiport-firmware-notes.md` doesn't say; if a
+- Open question: what the real AI Port uses. `docs/explanation/aiport-firmware-notes.md` doesn't say; if a
   later firmware read shows otherwise, make it `AIPORT_ZONE_POINT=center|bottom`.
 
 Size: tiny. Risk: a zone drawn tight around feet-level ground behaves differently; check the

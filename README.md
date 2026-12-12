@@ -85,7 +85,7 @@ pulls the camera's RTSP for detection.
 
 The component and data-path detail is in
 [docs/explanation/limitations.md](docs/explanation/limitations.md) and
-[docs/aiport-interface.md](docs/aiport-interface.md).
+[docs/reference/aiport-interface.md](docs/reference/aiport-interface.md).
 
 ## Supported hardware
 

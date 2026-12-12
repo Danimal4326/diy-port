@@ -52,7 +52,7 @@ log = logging.getLogger("aiport-onvif")
 SUB_CHANNELS = ("video2", "video3")
 
 # AIPORT_ONVIF_MODE: copy, transcode, isolated or go (per-camera exceptions allowed).
-# See docs/onvif-modes.md for the pipelines, G3 clock syncs and the live measurements.
+# See docs/reference/onvif-modes.md for the pipelines, G3 clock syncs and the live measurements.
 COPY, TRANSCODE, ISOLATED, GO = "copy", "transcode", "isolated", "go"
 _MODE_NAMES = (COPY, TRANSCODE, ISOLATED, GO)
 _GO_MODES = (GO,)

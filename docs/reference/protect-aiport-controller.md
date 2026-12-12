@@ -266,7 +266,7 @@ Ranked by impact. Each was checked against both codebases.
 
 5. ~~**Third-party (ONVIF) cameras pair but get no detection and likely no video.**~~
    Fixed: diy-port pulls `streamUrl`, pushes video1-3 and audio to Protect, and runs
-   detection on it (`onvif_push.py`, `docs/onvif-modes.md`). Original finding:
+   detection on it (`onvif_push.py`, `docs/reference/onvif-modes.md`). Original finding:
    diy-port replies `started` to `OnvifStreamControl` without pulling `streamUrl`.
    Protect has stopped ingesting that camera directly and expects the AI Port to push
    its video, so the camera probably stops recording as well as getting no detections.

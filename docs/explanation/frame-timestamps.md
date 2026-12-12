@@ -2,7 +2,7 @@
 
 Status: proposed (2026-10-20). Changes 1 to 3 are not in the code: a trial of change 3
 (frame times from the stream's timestamps) was rolled back on 2026-10-23. Companion to
-[protect-timesync.md](protect-timesync.md), which covers putting diy-port's clock on
+[protect-timesync.md](../reference/protect-timesync.md), which covers putting diy-port's clock on
 Protect's time. That one isn't needed while the diy-port host is NTP-synced (see
 "Order" below). Change 3 here removes per-frame jitter. Change 4 (RTCP) was tested on a
 native and an emulated camera and can't replace the hard-coded `AIPORT_BOX_DELAY_MS`
@@ -32,7 +32,7 @@ and in real-camera WebSocket captures:
   (`eventStartMSec`, `eventStopMSec`), the 500 ms track check, and staleness.
 - **Wall time comes from Protect.** `ubnt_avclient` syncs with the console
   (`ubnt_avclient_timeSync`) before its hello and sets the system clock from it, then
-  stops `systemd-timesyncd` after adoption. See [protect-timesync.md](protect-timesync.md).
+  stops `systemd-timesyncd` after adoption. See [protect-timesync.md](../reference/protect-timesync.md).
 - **Not confirmed:** the time fields in an actual `EventSmartDetect` from the firmware.
   The lab can't produce real detections, so none was ever sent.
 
@@ -53,7 +53,7 @@ Already matches the firmware:
 
 The gaps:
 
-1. The clock is the host's, not Protect's (see [protect-timesync.md](protect-timesync.md)).
+1. The clock is the host's, not Protect's (see [protect-timesync.md](../reference/protect-timesync.md)).
 2. **The stamp is arrival time, not frame time.** It's the frame's capture time plus
    Protect's relay, RTSP over TCP, decode, the `fps`, `split` and `scale` filters, and the
    pipe. That's tens to hundreds of ms, and it varies from frame to frame.
@@ -71,7 +71,7 @@ The gaps:
 
 ### 1. Put the clock on Protect's time (only if the host isn't NTP-synced)
 
-Implement [protect-timesync.md](protect-timesync.md): the `ubnt_avclient_timeSync` batch
+Implement [protect-timesync.md](../reference/protect-timesync.md): the `ubnt_avclient_timeSync` batch
 at connect and every 600 s, with the measured offset applied in `_now_ms()` and
 `send_msg()`. Without it, `clockWall` is only as good as the host's NTP. With NTP on the
 host and the console, the two clocks are normally within a few to tens of ms on a LAN:
@@ -227,5 +227,5 @@ alongside ffmpeg.
 
 ## Docs
 
-When these land, update [aiport-interface.md](aiport-interface.md): how `clockWall`,
+When these land, update [aiport-interface.md](../reference/aiport-interface.md): how `clockWall`,
 `clockBestWall`, `clockStream` and `clockMonotonic` are derived.

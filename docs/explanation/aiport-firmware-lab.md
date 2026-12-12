@@ -1,10 +1,10 @@
 # Running the real AI Port firmware: status and next steps
 
 Status as of 2026-10-18 (paused). Ubiquiti's own AI Port firmware (v5.1.12, the image
-in [protect-aiport-controller.md](protect-aiport-controller.md#firmware-source)) runs in
+in [protect-aiport-controller.md](../reference/protect-aiport-controller.md#firmware-source)) runs in
 a Docker container on a Mac. The console adopted it as an AI Port, and it reached the
 point of pulling camera streams. The aim is to check diy-port's emulation against the
-real thing; see [aiport-interface.md](aiport-interface.md).
+real thing; see [aiport-interface.md](../reference/aiport-interface.md).
 
 The lab is its own repo, **aiport-fw** (`~/Code/aiport-fw`). Its README has the lab's
 status, open issues, next steps and how to resume; `docs/how-to/docker.md` there has the
@@ -87,7 +87,7 @@ lab's open issues are tracked in aiport-fw's README.
    real device listed.
 3. **Use the lab's message captures** once aiport-fw logs the firmware's IPC (its next
    step 2): compare the hello, `EventAIPortStatus` and `EventFeatureFlagsUpdated` with
-   [aiport-interface.md](aiport-interface.md).
+   [aiport-interface.md](../reference/aiport-interface.md).
 4. **Per-camera motion** (gap 2 in
-   [protect-aiport-controller.md](protect-aiport-controller.md#gaps-in-diy-port)), once
+   [protect-aiport-controller.md](../reference/protect-aiport-controller.md#gaps-in-diy-port)), once
    the lab gets `ubnt_smart_motion` running and shows its `EventSmartMotion` shape.

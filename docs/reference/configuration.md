@@ -42,7 +42,7 @@ offers it.
 `sysinfo_server.py` serves Activity, Services, Modules, Models and Settings on
 `127.0.0.1:8090`. Every POST and log read needs `X-UI-Token`; status and stats
 do not. The installer creates `diyport/instances/webui-token` at 0600. The full
-catalog and HTTP API are in [webui.md](../webui.md).
+catalog and HTTP API are in [webui.md](../how-to/webui.md).
 
 ## Orchestrator
 

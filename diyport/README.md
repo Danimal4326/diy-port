@@ -147,7 +147,7 @@ sudo deploy/linux/install.sh --console <UNVR-IP> [--parent-iface <iface>]
 
 Options: `--name NAME`, `--accel auto|rknn|edgetpu|openvino|cpu|none` (default `auto`; `--no-npu`
 is an alias for `none`), `--rknn PATH`, `--rknn-url URL` / `--rknn-sha256 HEX`,
-`--webui-port N`, `--webui-bind ADDR` (default `127.0.0.1`; `0.0.0.0` for LAN). The installer creates `diyport/instances/webui-token` (0600) and passes `--token-file`; making any change and reading logs need it. Add `DIY_WEBUI_PASSWORD` for Basic auth; see `docs/webui.md`. Run as root. The manual equivalent:
+`--webui-port N`, `--webui-bind ADDR` (default `127.0.0.1`; `0.0.0.0` for LAN). The installer creates `diyport/instances/webui-token` (0600) and passes `--token-file`; making any change and reading logs need it. Add `DIY_WEBUI_PASSWORD` for Basic auth; see `docs/how-to/webui.md`. Run as root. The manual equivalent:
 
 ```bash
 pip install -e ".[cpu]"          # or rknn-toolkit-lite2 / ai-edge-litert / openvino
@@ -334,7 +334,7 @@ the last 500 kept, to pick gallery photos from.
 
 Protect also sends `UpdateFaceDBRequest` with a URL for its known-faces database (named
 groups, for on-device matching). `avclient.py` downloads it to `<state-dir>/facedb/known.db`
-and matches faces against it (`facedb.py`, [docs/protect-face-matching.md](../docs/protect-face-matching.md)).
+and matches faces against it (`facedb.py`, [docs/reference/protect-face-matching.md](../docs/reference/protect-face-matching.md)).
 The tar holds `known/uiface.json` (subject/name maps) and `known/uiface.db`, whose vectors are
 the SFace embeddings diy-port sent for the faces named in Protect. A face track names a subject
 once two snapshot reads match it at `AIPORT_FACE_DB_THRESH` (0.45) or better, and sends
@@ -463,7 +463,7 @@ default; `0` turns it off). Detection decodes the video1 this instance pushes to
 camera itself, and each frame carries the wall time Protect places it at, so boxes line up
 with no `AIPORT_BOX_DELAY_MS` (set it to 0 for these cameras). Without it, boxes led the
 video by about 1.9 s in isolated mode, by an amount that moved with load. It also saves one
-camera session per camera, at about the same CPU. Modes and costs: `../docs/onvif-modes.md`.
+camera session per camera, at about the same CPU. Modes and costs: `../docs/reference/onvif-modes.md`.
 
 A track only joins an event once it confirms (Protect's `eventStartMSec`, 1 s), so a car that
 crosses the road in a second used to get its first box as it left. A track keeps its box from

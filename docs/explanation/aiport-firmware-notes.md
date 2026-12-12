@@ -1,7 +1,7 @@
 # AI Port firmware v5.1.12: notes
 
 Facts read from Ubiquiti's public AI Port firmware image (v5.1.12, see
-[protect-aiport-controller.md](protect-aiport-controller.md#firmware-source)) to guide
+[protect-aiport-controller.md](../reference/protect-aiport-controller.md#firmware-source)) to guide
 diy-port's behaviour. Nothing here is copied code: only file names, setting names,
 default values and log-message wording, read with `strings` and `debugfs` without
 running anything. The image and the extracted binaries stay outside this repo.

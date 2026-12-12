@@ -19,7 +19,7 @@ device ID, for example `isolated,AABBCCDDEEFF=copy`.
 
 `transcode` and `isolated` need macOS and GStreamer. `go` needs Go 1.27.4 and a
 built `go-restreamer` binary, or the Docker image which builds it. The detailed
-rationale and limits are in [ONVIF modes](../onvif-modes.md).
+rationale and limits are in [ONVIF modes](../reference/onvif-modes.md).
 
 ## Audio and timestamps
 

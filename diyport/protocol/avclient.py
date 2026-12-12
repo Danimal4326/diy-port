@@ -4131,7 +4131,7 @@ def _download_face_db(uri, device_info):
     _set_face_db(facedb.load(path))
 
 
-# Protect's known faces (docs/protect-face-matching.md), reloaded when Protect sends a new
+# Protect's known faces (docs/reference/protect-face-matching.md), reloaded when Protect sends a new
 # DB; a face names a subject after FACE_MATCH_HITS matches at AIPORT_FACE_DB_THRESH.
 FACE_MATCH_HITS = 2
 FACE_DB_THRESH = envutil.env_float("AIPORT_FACE_DB_THRESH", 0.45)
@@ -4219,7 +4219,7 @@ def _frame_wall_ms(device_id):
     return _frame_time(device_id)[0] - _box_delay_ms(device_id)
 
 
-# Experiment (docs/camera-clock-experiment.md): use the camera's own RTCP clock for the
+# Experiment (docs/explanation/camera-clock-experiment.md): use the camera's own RTCP clock for the
 # clock* fields, and optionally shift clockWall, to see which clock Protect places boxes by.
 CAMERA_CLOCK_DEVICES = {d.strip().upper() for d in
                         os.environ.get("AIPORT_CAMERA_CLOCK", "").split(",") if d.strip()}

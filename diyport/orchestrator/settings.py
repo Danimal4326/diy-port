@@ -3,9 +3,10 @@
 """File-backed orchestrator settings for diy-port.
 
 The local web UI writes orchestrator.json in the instance state directory
-(mode 0600). A saved file takes precedence over DIY_ORCHESTRATOR_* from the
+(mode 0600). A saved file takes precedence over DIYPORT_ORCHESTRATOR_* from the
 environment, so the UI can change the endpoint and keys without a restart. The
-reporter reloads this file every cycle.
+old DIY_ORCHESTRATOR_* names still work with a one-time warning. The reporter
+reloads this file every cycle.
 """
 import json
 import os
@@ -115,7 +116,7 @@ def load(state_dir, allow_env=True):
         return None, str(e)
     try:
         cfg = _normalize(env["endpoint"], env["key"], control_key, env["interval"], env["ca"],
-                         os.environ.get("DIY_ORCHESTRATOR_COMMANDS_ENDPOINT"))
+                         client.commands_endpoint_from_env())
     except ValueError as e:
         return None, f"environment configuration: {e}"
     cfg["source"] = "environment"

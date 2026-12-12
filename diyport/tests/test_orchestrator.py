@@ -19,7 +19,8 @@ from diyport.orchestrator import control
 from diyport.orchestrator import payload
 from diyport.orchestrator import settings
 
-for _key in [k for k in os.environ if k.startswith("DIY_ORCHESTRATOR_")]:
+for _key in [k for k in os.environ
+             if k.startswith(("DIYPORT_ORCHESTRATOR_", "DIY_ORCHESTRATOR_"))]:
     os.environ.pop(_key, None)
 
 
@@ -166,8 +167,32 @@ class TestClientConfig(unittest.TestCase):
                     "http://169.254.10.5:8080/api/v1/report"):
             with self.assertRaises(ValueError):
                 client.validate_url(bad)
-        with mock.patch.dict(os.environ, {"DIY_ORCHESTRATOR_ALLOW_HTTP": "1"}):
+        with mock.patch.dict(os.environ, {"DIYPORT_ORCHESTRATOR_ALLOW_HTTP": "1"}):
             client.validate_url("http://orch.example:8080/api/v1/report")
+
+    def test_new_environment_names_win_over_legacy(self):
+        with mock.patch.dict(os.environ, {
+                "DIYPORT_ORCHESTRATOR_ENDPOINT": "https://new.example/api/v1/report",
+                "DIYPORT_ORCHESTRATOR_KEY": "diyo_new",
+                "DIY_ORCHESTRATOR_ENDPOINT": "https://old.example/api/v1/report",
+                "DIY_ORCHESTRATOR_KEY": "diyo_old"}):
+            cfg = client.report_config_from_env()
+        self.assertEqual(cfg["endpoint"], "https://new.example/api/v1/report")
+        self.assertEqual(cfg["key"], "diyo_new")
+
+    def test_legacy_environment_names_still_work(self):
+        with mock.patch.dict(os.environ, {
+                "DIY_ORCHESTRATOR_ENDPOINT": "https://old.example/api/v1/report",
+                "DIY_ORCHESTRATOR_KEY": "diyo_old",
+                "DIY_ORCHESTRATOR_INTERVAL": "45"}, clear=True):
+            cfg = client.report_config_from_env()
+        self.assertEqual(cfg["endpoint"], "https://old.example/api/v1/report")
+        self.assertEqual(cfg["key"], "diyo_old")
+        self.assertEqual(cfg["interval"], 45)
+
+    def test_legacy_disable_still_works(self):
+        with mock.patch.dict(os.environ, {"DIY_ORCHESTRATOR": "0"}, clear=True):
+            self.assertFalse(client.reporter_enabled())
 
     def test_retry_after_is_capped(self):
         self.assertEqual(client._retry_after({"Retry-After": "999999"}),
@@ -270,8 +295,8 @@ class TestSettings(unittest.TestCase):
 
     def test_file_only_save_ignores_environment(self):
         with mock.patch.dict(os.environ, {
-                "DIY_ORCHESTRATOR_ENDPOINT": "https://env.example/api/v1/report",
-                "DIY_ORCHESTRATOR_KEY": "diyo_env"}):
+                "DIYPORT_ORCHESTRATOR_ENDPOINT": "https://env.example/api/v1/report",
+                "DIYPORT_ORCHESTRATOR_KEY": "diyo_env"}):
             _, err = settings.save(
                 self.d, endpoint="https://orch.example/api/v1/report",
                 report_key="", control_key="", interval=30, ca="", allow_env=False)
@@ -571,10 +596,10 @@ class TestReviewFixes(unittest.TestCase):
 
     # -- settings ----------------------------------------------------------
     def test_bad_environment_returns_an_error_instead_of_raising(self):
-        for env in ({"DIY_ORCHESTRATOR_ENDPOINT": "http://o/wrong",
-                     "DIY_ORCHESTRATOR_KEY": "diyo_k"},
-                    {"DIY_ORCHESTRATOR_ENDPOINT": "http://127.0.0.1/api/v1/report",
-                     "DIY_ORCHESTRATOR_KEY": "not-a-diyo-key"}):
+        for env in ({"DIYPORT_ORCHESTRATOR_ENDPOINT": "http://o/wrong",
+                     "DIYPORT_ORCHESTRATOR_KEY": "diyo_k"},
+                    {"DIYPORT_ORCHESTRATOR_ENDPOINT": "http://127.0.0.1/api/v1/report",
+                     "DIYPORT_ORCHESTRATOR_KEY": "not-a-diyo-key"}):
             with self.subTest(env=env), mock.patch.dict(os.environ, env):
                 cfg, err = settings.load(self.d)
                 self.assertIsNone(cfg)
@@ -582,9 +607,9 @@ class TestReviewFixes(unittest.TestCase):
 
     def test_environment_commands_endpoint_is_honoured(self):
         with mock.patch.dict(os.environ, {
-                "DIY_ORCHESTRATOR_ENDPOINT": "http://127.0.0.1/api/v1/report",
-                "DIY_ORCHESTRATOR_KEY": "diyo_k",
-                "DIY_ORCHESTRATOR_COMMANDS_ENDPOINT": "http://127.0.0.1/custom/commands"}):
+                "DIYPORT_ORCHESTRATOR_ENDPOINT": "http://127.0.0.1/api/v1/report",
+                "DIYPORT_ORCHESTRATOR_KEY": "diyo_k",
+                "DIYPORT_ORCHESTRATOR_COMMANDS_ENDPOINT": "http://127.0.0.1/custom/commands"}):
             cfg, err = settings.load(self.d)
         self.assertEqual(err, "")
         self.assertEqual(cfg["commands_url"], "http://127.0.0.1/custom/commands")

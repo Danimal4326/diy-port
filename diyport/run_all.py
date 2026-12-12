@@ -24,6 +24,7 @@ if REPO not in sys.path:
 
 from diyport.core import config
 from diyport.core import envutil
+from diyport.orchestrator import client as orchestrator_client
 from diyport.protocol.onvif import push as onvif_push
 
 log = logging.getLogger("diyport.run_all")
@@ -237,14 +238,14 @@ def main():
             restreamer_bin(),
             onvif_push.restreamer_sock(args.state_dir))
         restreamer.start()
-    if os.environ.get("DIY_ORCHESTRATOR", "1") != "0":
+    if orchestrator_client.reporter_enabled():
         procs.append(subprocess.Popen([
             sys.executable, "-m", "diyport.orchestrator.reporter",
             "--state-dir", args.state_dir, "--bind-ip", args.bind_ip,
             "--hostname", args.hostname, "--device-id", args.device_id, *common,
         ], env=child_env))
     else:
-        print("Orchestrator reporter disabled (DIY_ORCHESTRATOR=0)")
+        print("Orchestrator reporter disabled (DIYPORT_ORCHESTRATOR=0)")
 
     print(f"Started {len(procs)} components. Ctrl-C to stop all.")
 

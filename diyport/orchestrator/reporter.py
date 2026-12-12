@@ -5,7 +5,8 @@
 
 Started by run_all.py as a separate process. Settings come from
 <state-dir>/orchestrator.json (written by the local web UI) or
-DIY_ORCHESTRATOR_* in the environment; the file is reloaded every cycle.
+DIYPORT_ORCHESTRATOR_* in the environment; the file is reloaded every cycle.
+The old DIY_ORCHESTRATOR_* names still work with a one-time warning.
 Keys are never logged.
 """
 import argparse

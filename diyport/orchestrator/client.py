@@ -7,14 +7,20 @@ call takes an injectable urlopen so the tests do not need a network.
 """
 import ipaddress
 import json
+import logging
 import os
 import ssl
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from urllib import error, parse, request
 
+log = logging.getLogger("diyport.orchestrator")
+
 DEFAULT_TIMEOUT = 10
 MAX_RETRY_AFTER = 900
+ENV_PREFIX = "DIYPORT_ORCHESTRATOR_"
+LEGACY_ENV_PREFIX = "DIY_ORCHESTRATOR_"
+_legacy_warned = False
 LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost"}
 SHARED_NETWORK = ipaddress.ip_network("100.64.0.0/10")
 PRIVATE_NETWORKS = (
@@ -53,6 +59,34 @@ class IntegrationUnavailable(OrchestratorError):
     """The kind is installed but not loaded on the orchestrator."""
 
 
+def _warn_legacy():
+    global _legacy_warned
+    if not _legacy_warned:
+        log.warning("DIY_ORCHESTRATOR_* is deprecated; use DIYPORT_ORCHESTRATOR_*")
+        _legacy_warned = True
+
+
+def _env(name):
+    """Read a DIYPORT_ORCHESTRATOR_* value, falling back to the old prefix."""
+    value = os.environ.get(ENV_PREFIX + name)
+    if value is not None:
+        return value
+    value = os.environ.get(LEGACY_ENV_PREFIX + name)
+    if value is not None:
+        _warn_legacy()
+    return value
+
+
+def reporter_enabled():
+    """The reporter starts unless DIYPORT_ORCHESTRATOR=0 is set."""
+    raw = os.environ.get("DIYPORT_ORCHESTRATOR")
+    if raw is None:
+        raw = os.environ.get("DIY_ORCHESTRATOR")
+        if raw is not None:
+            _warn_legacy()
+    return (raw if raw is not None else "1") != "0"
+
+
 def ssl_context(ca_file=None):
     if ca_file:
         return ssl.create_default_context(cafile=ca_file)
@@ -76,12 +110,12 @@ def urlopen(req, timeout=DEFAULT_TIMEOUT, context=None):
 def _http_allowed(hostname):
     """Plain HTTP is acceptable only on localhost or a literal loopback,
     RFC 1918, IPv6 private or 100.64.0.0/10 address. Hostnames, link-local and
-    public addresses need HTTPS or DIY_ORCHESTRATOR_ALLOW_HTTP=1."""
+    public addresses need HTTPS or DIYPORT_ORCHESTRATOR_ALLOW_HTTP=1."""
     if not hostname:
         return False
     if hostname.lower() in LOOPBACK_HOSTS:
         return True
-    if os.environ.get("DIY_ORCHESTRATOR_ALLOW_HTTP") in ("1", "true", "yes", "on"):
+    if _env("ALLOW_HTTP") in ("1", "true", "yes", "on"):
         return True
     try:
         addr = ipaddress.ip_address(hostname)
@@ -96,7 +130,7 @@ def _http_allowed(hostname):
 def validate_url(raw):
     """An absolute URL without credentials, a query or a fragment. HTTPS is
     accepted anywhere; plain HTTP only on literal loopback/private/CGNAT
-    addresses, or with DIY_ORCHESTRATOR_ALLOW_HTTP=1."""
+    addresses, or with DIYPORT_ORCHESTRATOR_ALLOW_HTTP=1."""
     parts = parse.urlsplit(raw or "")
     if parts.username or parts.password:
         raise ValueError("orchestrator URL must not contain credentials")
@@ -108,43 +142,43 @@ def validate_url(raw):
         return
     raise ValueError(
         "orchestrator URL must use https (plain http only on a literal "
-        "loopback/private address; set DIY_ORCHESTRATOR_ALLOW_HTTP=1 to override)")
+        "loopback/private address; set DIYPORT_ORCHESTRATOR_ALLOW_HTTP=1 to override)")
 
 
 def report_config_from_env():
     """Return {endpoint, key, interval, ca} or None when the reporter is off."""
-    endpoint = (os.environ.get("DIY_ORCHESTRATOR_ENDPOINT") or "").strip()
-    key = (os.environ.get("DIY_ORCHESTRATOR_KEY") or "").strip()
+    endpoint = (_env("ENDPOINT") or "").strip()
+    key = (_env("KEY") or "").strip()
     if not endpoint and not key:
         return None
     if not endpoint:
-        raise ValueError("DIY_ORCHESTRATOR_ENDPOINT is required when DIY_ORCHESTRATOR_KEY is set")
+        raise ValueError("DIYPORT_ORCHESTRATOR_ENDPOINT is required when DIYPORT_ORCHESTRATOR_KEY is set")
     if not key:
-        raise ValueError("DIY_ORCHESTRATOR_KEY is required when DIY_ORCHESTRATOR_ENDPOINT is set")
+        raise ValueError("DIYPORT_ORCHESTRATOR_KEY is required when DIYPORT_ORCHESTRATOR_ENDPOINT is set")
     validate_url(endpoint)
-    raw_interval = (os.environ.get("DIY_ORCHESTRATOR_INTERVAL") or "").strip()
+    raw_interval = (_env("INTERVAL") or "").strip()
     interval = 30
     if raw_interval:
         try:
             interval = int(raw_interval)
         except ValueError as e:
-            raise ValueError(f"DIY_ORCHESTRATOR_INTERVAL must be a positive integer, got {raw_interval!r}") from e
+            raise ValueError(f"DIYPORT_ORCHESTRATOR_INTERVAL must be a positive integer, got {raw_interval!r}") from e
         if interval <= 0:
-            raise ValueError("DIY_ORCHESTRATOR_INTERVAL must be positive")
+            raise ValueError("DIYPORT_ORCHESTRATOR_INTERVAL must be positive")
     return {
         "endpoint": endpoint,
         "key": key,
         "interval": interval,
-        "ca": (os.environ.get("DIY_ORCHESTRATOR_CA") or "").strip(),
+        "ca": (_env("CA") or "").strip(),
     }
 
 
 def control_key_from_env():
-    key = (os.environ.get("DIY_ORCHESTRATOR_CONTROL_KEY") or "").strip()
+    key = (_env("CONTROL_KEY") or "").strip()
     if not key:
         return None
     if not key.startswith("diyo_"):
-        raise ValueError("DIY_ORCHESTRATOR_CONTROL_KEY does not look like a control key")
+        raise ValueError("DIYPORT_ORCHESTRATOR_CONTROL_KEY does not look like a control key")
     return key
 
 
@@ -157,14 +191,18 @@ def commands_url(report_endpoint, explicit=None):
     parts = parse.urlsplit(report_endpoint)
     path = parts.path.rstrip("/")
     if not path.endswith("/api/v1/report"):
-        raise ValueError("DIY_ORCHESTRATOR_ENDPOINT must end in /api/v1/report")
+        raise ValueError("DIYPORT_ORCHESTRATOR_ENDPOINT must end in /api/v1/report")
     path = path[: -len("/report")] + "/commands"
     return parse.urlunsplit((parts.scheme, parts.netloc, path, "", ""))
 
 
+def commands_endpoint_from_env():
+    return _env("COMMANDS_ENDPOINT")
+
+
 def commands_url_from_env(report_endpoint):
     """Derive the commands URL from the report URL, or use an explicit one."""
-    return commands_url(report_endpoint, os.environ.get("DIY_ORCHESTRATOR_COMMANDS_ENDPOINT"))
+    return commands_url(report_endpoint, commands_endpoint_from_env())
 
 
 def _retry_after(headers):

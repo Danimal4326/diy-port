@@ -14,6 +14,7 @@
 
 ## Reference
 
+- [Architecture](reference/architecture.md): core, protocol, detect and orchestration roles.
 - [Configuration](reference/configuration.md): `aiport.cfg`, environment overrides and web UI gates.
 - [Model assets](reference/models.md): detector models, downloads and licenses.
 

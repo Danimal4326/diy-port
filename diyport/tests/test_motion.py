@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The DIY-Port project
-"""motion.py: Frigate's motion detector on synthetic frames."""
+"""diyport.detect.motion.py: Frigate's motion detector on synthetic frames."""
 import os
 import sys
 import unittest
@@ -11,7 +11,7 @@ if _ROOT not in sys.path:
 
 try:
     import numpy as np
-    import motion
+    from diyport.detect import motion
 except ImportError as e:  # no OpenCV/numpy on this host
     motion, _ERR = None, e
 
@@ -24,7 +24,7 @@ def gray(value=100, square=None, size=(360, 640)):
     return f
 
 
-@unittest.skipIf(motion is None, "motion.py needs OpenCV and numpy")
+@unittest.skipIf(motion is None, "diyport.detect.motion.py needs OpenCV and numpy")
 class TestMotionDetector(unittest.TestCase):
     def setUp(self):
         self.det = motion.MotionDetector((360, 640))
@@ -69,7 +69,7 @@ class TestMotionDetector(unittest.TestCase):
         self.assertEqual(len(self.det.detect(gray(square=(100, 100, 20)))), 1)
 
 
-@unittest.skipIf(motion is None, "motion.py needs OpenCV and numpy")
+@unittest.skipIf(motion is None, "diyport.detect.motion.py needs OpenCV and numpy")
 class TestProtectSettings(unittest.TestCase):
     def test_threshold_for_level(self):
         self.assertEqual(motion.threshold_for_level(50), 30)   # Protect's default = Frigate's

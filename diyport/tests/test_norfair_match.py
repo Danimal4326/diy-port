@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The DIY-Port project
-"""norfair_match.distance: the plain-float rewrite must match Frigate's numpy original."""
+"""diyport.detect.norfair_match.distance: the plain-float rewrite must match Frigate's numpy original."""
 import os
 import random
 import sys
@@ -15,7 +15,7 @@ try:
 except ImportError:
     _HAVE_NORFAIR = False
 if _HAVE_NORFAIR:
-    import norfair_match as nm  # noqa: E402
+    from diyport.detect import norfair_match as nm
 else:
     nm = None
 

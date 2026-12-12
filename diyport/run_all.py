@@ -17,14 +17,18 @@ import sys
 import threading
 import time
 
-import config
-import envutil
-import onvif_push
-
 HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+if REPO not in sys.path:
+    sys.path.insert(0, REPO)
+
+from diyport.core import config
+from diyport.core import envutil
+from diyport.protocol.onvif import push as onvif_push
+
 log = logging.getLogger("diyport.run_all")
 
-RESTREAMER_BIN = os.path.join(os.path.dirname(HERE), "go-restreamer", "bin", "diyport-restreamer")
+RESTREAMER_BIN = os.path.join(REPO, "go-restreamer", "bin", "diyport-restreamer")
 # make linux-arm64 writes the target suffix; accept either name and an explicit override.
 RESTREAMER_BIN_NAMES = ("diyport-restreamer", "diyport-restreamer-linux-arm64")
 RESTART_MAX_S = 30.0
@@ -38,7 +42,7 @@ def restreamer_bin():
     if env:
         return env
     for name in RESTREAMER_BIN_NAMES:
-        path = os.path.join(os.path.dirname(HERE), "go-restreamer", "bin", name)
+        path = os.path.join(REPO, "go-restreamer", "bin", name)
         if os.path.isfile(path):
             return path
     return RESTREAMER_BIN  # the canonical path, so the missing-binary error names it
@@ -156,7 +160,7 @@ def main():
     os.makedirs(args.state_dir, mode=0o700, exist_ok=True)
 
     # macOS lets any user bind ports below 1024 (since 10.14), so it runs under the user's own
-    # account there (scripts/macos_launchd.sh); elsewhere :443 needs root.
+    # account there (deploy/macos/macos_launchd.sh); elsewhere :443 needs root.
     if os.geteuid() != 0 and sys.platform != "darwin":
         sys.exit("run_all.py needs root (binds ports 10001, 443)")
 
@@ -188,18 +192,18 @@ def main():
     if args.debug:
         common += ["--debug"]
 
-    discovery_args = [sys.executable, os.path.join(HERE, "discovery.py"),
+    discovery_args = [sys.executable, "-m", "diyport.protocol.discovery",
                    "--iface", args.iface, "--bind-ip", args.bind_ip, "--hostname", args.hostname,
                    *common]
-    http_args = [sys.executable, os.path.join(HERE, "http_api.py"),
+    http_args = [sys.executable, "-m", "diyport.protocol.adopt_http",
                  "--iface", args.iface, "--bind-ip", args.bind_ip, "--hostname", args.hostname,
                  *common]
-    wss_args = [sys.executable, os.path.join(HERE, "ucp4_client.py"),
+    wss_args = [sys.executable, "-m", "diyport.protocol.ucp4.client",
                 "--iface", args.iface, "--bind-ip", args.bind_ip, *common]
     if args.fallback_host_port:
         wss_args += ["--fallback-host-port", args.fallback_host_port]
 
-    classic_args = [sys.executable, os.path.join(HERE, "avclient.py"),
+    classic_args = [sys.executable, "-m", "diyport.protocol.avclient",
                     "--iface", args.iface, "--bind-ip", args.bind_ip, "--hostname", args.hostname,
                     *common]
 
@@ -216,11 +220,15 @@ def main():
         classic_args += ["--device-id", args.device_id]
         discovery_args += ["--device-id", args.device_id]
 
+    child_env = dict(os.environ)
+    child_env["PYTHONPATH"] = os.pathsep.join(
+        p for p in (REPO, os.environ.get("PYTHONPATH", "")) if p)
+
     procs = [
-        subprocess.Popen(discovery_args),
-        subprocess.Popen(http_args),
-        subprocess.Popen(wss_args),
-        subprocess.Popen(classic_args),
+        subprocess.Popen(discovery_args, env=child_env),
+        subprocess.Popen(http_args, env=child_env),
+        subprocess.Popen(wss_args, env=child_env),
+        subprocess.Popen(classic_args, env=child_env),
     ]
 
     restreamer = None
@@ -231,10 +239,10 @@ def main():
         restreamer.start()
     if os.environ.get("DIY_ORCHESTRATOR", "1") != "0":
         procs.append(subprocess.Popen([
-            sys.executable, os.path.join(HERE, "stage6_orchestrator", "reporter.py"),
+            sys.executable, "-m", "diyport.orchestrator.reporter",
             "--state-dir", args.state_dir, "--bind-ip", args.bind_ip,
             "--hostname", args.hostname, "--device-id", args.device_id, *common,
-        ]))
+        ], env=child_env))
     else:
         print("Orchestrator reporter disabled (DIY_ORCHESTRATOR=0)")
 

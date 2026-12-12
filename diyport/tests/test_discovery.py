@@ -13,7 +13,7 @@ _ROOT = os.path.dirname(_HERE)
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-import discovery  # noqa: E402
+from diyport.protocol import discovery
 
 
 def parse_tlvs(payload):

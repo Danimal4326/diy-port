@@ -1,6 +1,6 @@
 # Matching faces against Protect's face DB: plan
 
-Status: implemented 2026-10-20 (`diyport/facedb.py`); not yet seen naming anyone live.
+Status: implemented 2026-10-20 (`diyport/detect/facedb.py`); not yet seen naming anyone live.
 The threshold ended up at 0.45 (`AIPORT_FACE_DB_THRESH`), not SFace's 0.363: on a day Ian
 wasn't there, 7 of 322 distinct faces scored 0.363 to 0.429 against him.
 
@@ -76,7 +76,7 @@ AI Port match, so the value types are a guess. Most likely `matchedId` is the su
 
 ## Change
 
-### 1. `diyport/facedb.py`
+### 1. `diyport/detect/facedb.py`
 
 - `load(path)`: open the tar, read `uiface.json`, and read each instance's embeddings from
   `uiface.db` (item *i* at byte *i* x 2064 + 16, embeddings at floats 0, 132 and 264, unused

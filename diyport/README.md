@@ -62,23 +62,24 @@ additions. All of the following was confirmed live against a real console.
 
 | File | Role |
 |------|------|
-| `config.py` + `aiport.cfg` | Shared configuration and device-identity loader. All stages read the same file; CLI flags override cfg. |
-| `discovery.py` | UDP/10001 discovery responder, discovery platform `"UP-AI-Port"` (TLV `0x0C`), `sysid=0xa5f1`. |
-| `http_api.py` | HTTPS `:443`: `/api/1.2/manage`, `/api/1.2/login`, `/api/1.2/status`, `/api/1.2/snapshot`. |
-| `ucp4_client.py` | Generic `ucp4` device-management WebSocket client (adoption, `getInfo`). |
-| `avclient.py` | Classic per-camera avclient client: pairing, detection/classification, `EventSmartDetect` / `EventFeatureFlagsUpdated` pushes, snapshot upload. Most real behavior lives here. |
-| `detectors/` | Pluggable detection backends selected by `[hardware] detector`: `rknn` (RK3588 NPU), `edgetpu` (Coral USB/PCIe), `openvino` (Intel iGPU/Arc/NPU), `cpu` (onnxruntime; Core ML on Apple-silicon macOS). `postprocess.py` holds the shared YOLOv5 decode/NMS and COCO → person/vehicle/animal mapping. |
-| `enrich.py`, `facedb.py` | Optional vehicle attributes, plates and faces; Protect's known-faces DB and embedding matching. |
-| `motion.py`, `regions.py`, `stationary.py`, `norfair_match.py` | Frigate-derived motion gate, region crops, parked-object check and Norfair matcher. |
-| `replay.py`, `hoststats.py`, `camera_clock.py`, `apple_fm.py` | Offline clip replay, host load line, RTSP clock reader and the macOS vehicle model. |
+| `core/config.py` + `aiport.cfg` | Shared configuration and device-identity loader. All stages read the same file; CLI flags override cfg. |
+| `protocol/discovery.py` | UDP/10001 discovery responder, discovery platform `"UP-AI-Port"` (TLV `0x0C`), `sysid=0xa5f1`. |
+| `protocol/adopt_http.py` | HTTPS `:443`: `/api/1.2/manage`, `/api/1.2/login`, `/api/1.2/status`, `/api/1.2/snapshot`. |
+| `protocol/ucp4/` | Generic `ucp4` device-management WebSocket client (adoption, `getInfo`) and the shared record framing. |
+| `protocol/avclient.py` | Classic per-camera avclient client: pairing, detection/classification, `EventSmartDetect` / `EventFeatureFlagsUpdated` pushes, snapshot upload. Most real behavior lives here. |
+| `protocol/onvif/` | ONVIF media, push and restream handling. |
+| `detect/detectors/` | Pluggable detection backends selected by `[hardware] detector`: `rknn` (RK3588 NPU), `edgetpu` (Coral USB/PCIe), `openvino` (Intel iGPU/Arc/NPU), `cpu` (onnxruntime; Core ML on Apple-silicon macOS). `postprocess.py` holds the shared YOLOv5 decode/NMS and COCO → person/vehicle/animal mapping. |
+| `detect/enrich.py`, `detect/facedb.py` | Optional vehicle attributes, plates and faces; Protect's known-faces DB and embedding matching. |
+| `detect/motion.py`, `detect/regions.py`, `detect/stationary.py`, `detect/norfair_match.py` | Frigate-derived motion gate, region crops, parked-object check and Norfair matcher. |
+| `detect/replay.py`, `host/hoststats.py`, `detect/camera_clock.py`, `detect/apple_fm.py` | Offline clip replay, host load line, RTSP clock reader and the macOS vehicle model. |
 | `run_all.py` | Launches all of the above together. |
-| `sysinfo_server.py` | Five-view local console (Activity, Services, Modules, Models, Settings) with per-instance settings, logs and restart; `catalog.py`/`envfile.py`/`targets.py`/`activity.py` back it. Not part of the protocol. |
-| `instance_manager.py` | Manages multiple reboot-surviving emulator instances as systemd units (macvlan or physical). |
+| `webui/server.py` (`sysinfo_server.py` shim) | Five-view local console (Activity, Services, Modules, Models, Settings) with per-instance settings, logs and restart; `core/catalog.py`/`core/envfile.py`/`targets/targets.py`/`host/activity.py` back it. Not part of the protocol. |
+| `targets/instance_manager.py` | Manages multiple reboot-surviving emulator instances as systemd units (macvlan or physical). |
 
 ## Configuration (`aiport.cfg`)
 
 Identity, networking, and the console endpoint live in `aiport.cfg` (INI) next to `run_all.py`,
-loaded via `config.py`. Every stage reads the same file, and any CLI flag overrides the cfg
+loaded via `core/config.py`. Every stage reads the same file, and any CLI flag overrides the cfg
 value. The protocol scripts also accept `--config <path>` and `--debug`; `run_all.py` passes both through
 to its children. Inline comments are **not** stripped by `configparser`: an
 inline `#` becomes part of the value, so keep comments on their own lines.
@@ -141,7 +142,7 @@ env var is ignored (the file value survives).
 One-shot installer (packages, venv, deps, model assets, `librknnrt` upgrade, systemd unit, web UI):
 
 ```bash
-sudo scripts/install.sh --console <UNVR-IP> [--parent-iface <iface>]
+sudo deploy/linux/install.sh --console <UNVR-IP> [--parent-iface <iface>]
 ```
 
 Options: `--name NAME`, `--accel auto|rknn|edgetpu|openvino|cpu|none` (default `auto`; `--no-npu`
@@ -149,9 +150,8 @@ is an alias for `none`), `--rknn PATH`, `--rknn-url URL` / `--rknn-sha256 HEX`,
 `--webui-port N`, `--webui-bind ADDR` (default `127.0.0.1`; `0.0.0.0` for LAN). The installer creates `diyport/instances/webui-token` (0600) and passes `--token-file`; making any change and reading logs need it. Add `DIY_WEBUI_PASSWORD` for Basic auth; see `docs/webui.md`. Run as root. The manual equivalent:
 
 ```bash
-pip install -r requirements.txt
-pip install rknn-toolkit-lite2   # or ai-edge-litert (Coral) / openvino (Intel GPU/NPU) / onnxruntime (CPU)
-sudo python3 run_all.py --iface <your-iface> --fallback-host-port <console-ip>:7442
+pip install -e ".[cpu]"          # or rknn-toolkit-lite2 / ai-edge-litert / openvino
+sudo python3 diyport/run_all.py --iface <your-iface> --fallback-host-port <console-ip>:7442
 ```
 
 Optional enrichment, each stage stays off until its imports resolve:
@@ -159,7 +159,7 @@ Optional enrichment, each stage stays off until its imports resolve:
 ```bash
 pip install opencv-python-headless                      # motion gate, stationary, faces
 pip install "fast-alpr[onnx]"                           # plates; [onnx] matters on rknn installs
-python3 ../scripts/fetch_models.py --face-models-only   # YuNet + SFace, sha-pinned
+python3 ../tools/fetch_models.py --face-models-only   # YuNet + SFace, sha-pinned
 ```
 
 Without OpenCV the motion gate falls back to an average diff that misses small or distant
@@ -170,14 +170,14 @@ Identity and the console endpoint default from `aiport.cfg` -- edit it (or pass 
 before the first run. Then adopt "AI Port" from the Protect UI like a normal camera, and pair a
 real camera to it from the camera's own settings.
 
-On macOS, `scripts/macos_launchd.sh install` runs it as a launchd agent under your own account
+On macOS, `deploy/macos/macos_launchd.sh install` runs it as a launchd agent under your own account
 (no sudo: macOS lets any user bind ports below 1024). It starts at login and is restarted if it
 exits. Each instance keeps its files in `~/.diy-port/<instance>/` (`DIYPORT_INSTANCE`, `native`
-when not set): settings in `diyport.env` (`scripts/diyport.env.example`), `state/`, and
+when not set): settings in `diyport.env` (`deploy/macos/diyport.env.example`), `state/`, and
 `logs/diyport.log`, rotated at `DIYPORT_LOG_MAX_MB` (50) with `DIYPORT_LOG_KEEP` (5) old files
-kept. Touching its `restart` file (or `scripts/macos_launchd.sh restart`) picks up a code or
+kept. Touching its `restart` file (or `deploy/macos/macos_launchd.sh restart`) picks up a code or
 settings change. The first `native` install moves the old `~/.diyport.env`, `~/.diyport-state`
-and `~/diyport.log` there. `scripts/diyport_service.sh` is what the agent runs, and can also be
+and `~/diyport.log` there. `deploy/macos/diyport_service.sh` is what the agent runs, and can also be
 run in a terminal. Files an earlier `sudo` run left owned by root have to be handed back first
 (install prints the `chown`), and the host stats line's GPU and power figures need a sudoers
 rule for `powermetrics` (in the script's header).
@@ -185,7 +185,7 @@ rule for `powermetrics` (in the script's header).
 A second instance can run beside it on its own address, MAC and device ID. One that pulls
 ONVIF cameras straight from the LAN has to be a root daemon, because macOS's Local Network
 privacy blocks an agent from LAN devices other than the gateway:
-`sudo DIYPORT_INSTANCE=onvif scripts/macos_launchd.sh install --daemon`, with `DIYPORT_BIND_IP`
+`sudo DIYPORT_INSTANCE=onvif deploy/macos/macos_launchd.sh install --daemon`, with `DIYPORT_BIND_IP`
 and `AIPORT_ADVERTISE_IP` set in `~/.diy-port/onvif/diyport.env`. It adds that address to the
 interface at every start, so the alias comes back after a reboot. Once a root daemon holds a specific
 address's :443, macOS refuses a user agent the wildcard :443 (`Address already in use`, even
@@ -194,7 +194,7 @@ with `SO_REUSEPORT`), so on a Mac with a daemon every instance runs as one, each
 
 ## Object detection (NPU / CPU / Core ML / Edge TPU / OpenVINO)
 
-The pipeline runs a real COCO detector through `diyport/detectors/`, chosen at runtime
+The pipeline runs a real COCO detector through `diyport/detect/detectors/`, chosen at runtime
 by `[hardware] detector` / `AIPORT_DETECTOR` (`auto|rknn|edgetpu|openvino|cpu|none`; `auto`
 takes the first backend whose runtime, hardware and model are present, in that order):
 
@@ -211,15 +211,15 @@ layouts are auto-detected. Model binaries are not committed; fetch the assets an
 optionally build `.rknn`:
 
 ```bash
-python3 scripts/fetch_models.py                     # rknn assets (also downloads yolov5n.onnx)
-python3 scripts/fetch_models.py --no-cpu-model      # rknn assets without yolov5n.onnx
-python3 scripts/fetch_models.py --backend cpu       # CPU/Core ML model
-python3 scripts/fetch_models.py --backend edgetpu   # Coral MobileDet model
-python3 scripts/fetch_models.py --backend openvino  # Intel GPU/NPU model (= the cpu yolov5n.onnx)
-python3 scripts/fetch_models.py --convert           # build .rknn (x86 host)
+python3 tools/fetch_models.py                     # rknn assets (also downloads yolov5n.onnx)
+python3 tools/fetch_models.py --no-cpu-model      # rknn assets without yolov5n.onnx
+python3 tools/fetch_models.py --backend cpu       # CPU/Core ML model
+python3 tools/fetch_models.py --backend edgetpu   # Coral MobileDet model
+python3 tools/fetch_models.py --backend openvino  # Intel GPU/NPU model (= the cpu yolov5n.onnx)
+python3 tools/fetch_models.py --convert           # build .rknn (x86 host)
 ```
 
-For a containerized CPU install (x86 servers / Raspberry Pi 4/5) see `docker/README.md`.
+For a containerized CPU install (x86 servers / Raspberry Pi 4/5) see `docs/how-to/docker.md`.
 macOS is bare metal only - Docker Desktop's VM can't do the L2 discovery the console
 needs; see the root README.
 
@@ -230,7 +230,7 @@ which also needs `/dev/vchiq`), `videotoolbox` on **macOS** for HEVC (`-hwaccel 
 M2 a 2688x1512 HEVC camera took ~5% of a core instead of ~21%; H.264 stays software, as
 VideoToolbox dropped pictures on a Protect-relayed H.264 stream), else software. The **Pi 5 has no H.264 hardware
 decoder** (HEVC only), so it always software-decodes H.264 -- and its CPU does that
-faster than the Pi 4's hardware block. See `docker/README.md` and the root README
+faster than the Pi 4's hardware block. See `docs/how-to/docker.md` and the root README
 for the measured numbers and the known Pi 4 decoder limits.
 
 **Stalled pulls restart themselves.** ffmpeg gives up on an RTSP connection that sends
@@ -266,7 +266,7 @@ input=320x320`. The score is the class confidence (no objectness to multiply), g
 called birds (0.55/0.54) and named an RV a truck where YOLOv5s said train; it is 3.4 ms per
 frame vs ~8 ms. Small, distant objects at 320 are not yet compared.
 
-`scripts/fetch_models.py` does not install it: there is no published YOLOv9 ONNX. Frigate
+`tools/fetch_models.py` does not install it: there is no published YOLOv9 ONNX. Frigate
 exports it locally from the YOLOv9 authors' weights (<https://github.com/WongKinYiu/yolov9>,
 GPL-3.0; `yolov9-s-converted.pt`, release `v0.1`) with the Docker recipe in its object-detector
 docs (`MODEL_SIZE=s`, `IMG_SIZE=320`). Copy that export into `diyport/models/` (gitignored like
@@ -581,16 +581,16 @@ pip install onnx==1.16.1   # repin; rknn-toolkit2 may upgrade onnx
 - **System `librknnrt.so` upgrade (required).** The stock OS ships runtime 1.4.0 (2022), which
   cannot load models built by `rknn-toolkit2==2.3.2` (`Invalid RKNN model version 6`). Replace
   `/usr/lib/librknnrt.so` with the v2.3.2 aarch64 runtime (back up the original, then `ldconfig`);
-  `scripts/install.sh` does this. `RKNNLite().init_runtime()` should then log version 2.3.2.
+  `deploy/linux/install.sh` does this. `RKNNLite().init_runtime()` should then log version 2.3.2.
 - **Explicit batch dimension.** `RKNNLite.inference()` needs `frame[np.newaxis, ...]` (shape
   `(1,H,W,3)`) or it fails with `"need 4dims input, but 3dims input buffer feed"`. Handled in
-  `detectors/rknn.py`.
+  `diyport/detect/detectors/rknn.py`.
 
 ## Coral Edge TPU backend (Raspberry Pi 5)
 
-`detectors/edgetpu.py` runs Google's SSDLite MobileDet COCO model (320x320 uint8, decode and NMS
+`diyport/detect/detectors/edgetpu.py` runs Google's SSDLite MobileDet COCO model (320x320 uint8, decode and NMS
 in-graph, the model Frigate ships) on a Coral via `ai-edge-litert` and the `libedgetpu` delegate;
-pycoral is not used (it has no wheels past Python 3.9). `scripts/install.sh --accel edgetpu` does
+pycoral is not used (it has no wheels past Python 3.9). `deploy/linux/install.sh --accel edgetpu` does
 the setup below.
 
 - **Runtime pairing.** Google's own `libedgetpu` apt repo stopped in 2021. feranick's maintained
@@ -611,10 +611,10 @@ the setup below.
 
 ## Object detection (Intel GPU / NPU, OpenVINO)
 
-`detectors/openvino.py` compiles the `cpu` backend's ONNX model (default `yolov5n.onnx`; any
+`diyport/detect/detectors/openvino.py` compiles the `cpu` backend's ONNX model (default `yolov5n.onnx`; any
 Ultralytics YOLOv5, Rockchip raw-head or anchor-free YOLOv8/v9/v11 export, or an OpenVINO IR
 `.xml` + `.bin`) for an Intel GPU or NPU with OpenVINO. The uint8 NHWC -> float NCHW /255
-conversion is folded into the compiled graph, so it runs on the device. `scripts/install.sh
+conversion is folded into the compiled graph, so it runs on the device. `deploy/linux/install.sh
 --accel openvino` does the setup below on x86_64.
 
 - **Device choice.** `AIPORT_OV_DEVICE=auto` (default) takes the first GPU, then an NPU, then the
@@ -655,9 +655,9 @@ Quick check after setup (exits non-zero if no person is found):
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/airockchip/rknn_model_zoo/v2.3.2/examples/yolov5/model/bus.jpg
-python3 scripts/detector_check.py --backend openvino --image bus.jpg --expect person
+python3 tools/detector_check.py --backend openvino --image bus.jpg --expect person
 # Docker: docker run --rm --device /dev/dri -v "$PWD/bus.jpg:/bus.jpg:ro" --entrypoint python3 \
-#   diyport-openvino scripts/detector_check.py --image /bus.jpg --expect person
+#   diyport-openvino tools/detector_check.py --image /bus.jpg --expect person
 ```
 
 ## ONVIF cameras (`onvif_push.py`)
@@ -746,7 +746,7 @@ camera's own `featureFlags.smartDetectTypes` / `hasMotionDetection` must be popu
 (above). The controller writes these into the AI Port's `featureFlagsMap` for the paired camera's
 MAC and propagates the overridable subset on the next reconnect pass.
 
-## Replaying clips (`replay.py`, `scripts/record_clip.py`)
+## Replaying clips (`replay.py`, `tools/record_clip.py`)
 
 Tracking changes are checked offline on recorded clips instead of waiting for live events.
 Record what a paired camera sends while diy-port is running (it finds the stream URL and the
@@ -754,7 +754,7 @@ camera's Protect settings in the instance's `logs/diyport.log`, by default
 `~/.diy-port/native/logs/diyport.log`):
 
 ```bash
-scripts/record_clip.py 02000000000C 60 camera-walk
+tools/record_clip.py 02000000000C 60 camera-walk
 ```
 
 That writes `~/diyport-clips/camera-walk.mp4` (video copied, not re-encoded) and
@@ -764,7 +764,7 @@ tracker, with the same env vars as the live command:
 
 ```bash
 AIPORT_TICK_S=0.2 AIPORT_MODEL_PATH=$HOME/Code/diy-port/diyport/models/yolov9-s-320.onnx \
-  venv/bin/python diyport/replay.py ~/diyport-clips/camera-walk.mp4 [--moves] [--json] [-v]
+  venv/bin/python diyport/detect/replay.py ~/diyport-clips/camera-walk.mp4 [--moves] [--json] [-v]
 ```
 
 It prints each `enter`/`leave` (with `--moves`, every update) at clip time, then one line per
@@ -796,7 +796,7 @@ live `AIPORT_*` settings into `env`: they're read at import, so each clip replay
 process. Then replay them all, before a commit that touches tracking or faces:
 
 ```bash
-venv/bin/python diyport/replay.py --check ~/diyport-clips
+venv/bin/python diyport/detect/replay.py --check ~/diyport-clips
 ```
 
 It prints `PASS`/`FAIL` per clip with what it found, the reasons for a failure and what the clip

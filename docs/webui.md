@@ -34,7 +34,7 @@ not zero traffic on Protect's side.
 |---|---|---|
 | Linux systemd | `<state-dir>/diyport.env` (the unit's `EnvironmentFile`) | `systemctl restart aiport-instance-<name>` |
 | macOS launchd | `~/.diy-port/<instance>/diyport.env` | touches `~/.diy-port/<instance>/restart`; the wrapper reloads |
-| Docker | `/config/diyport.env` or `DIYPORT_ENV_FILE` | recreate with `docker compose up -d` |
+| Docker | `/config/diyport.env` or `DIYPORT_ENV_FILE` | recreate with `docker compose -f deploy/docker/compose.yaml up -d` |
 | Standalone | `<state-dir>/diyport.env` | restart the process |
 
 `instance_manager.py` writes `EnvironmentFile=-<state-dir>/diyport.env` into each
@@ -113,8 +113,8 @@ event carries the inference time of the frame that produced it.
 ## Limits
 
 - There is no model upload, conversion or benchmark in the console. Convert with
-  `scripts/fetch_models.py` or `rknn_convert/` and set the resulting path.
+  `tools/fetch_models.py` or `tools/rknn_convert/` and set the resulting path.
 - The console does not mount the Docker socket and does not recreate containers;
-  Docker mode tells the operator to run `docker compose up -d`.
+  Docker mode tells the operator to run `docker compose -f deploy/docker/compose.yaml up -d`.
 - Logs are redacted through `config.redact` before they reach the browser.
 - Status and stats are readable without the token; changes and logs require it.

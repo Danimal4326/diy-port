@@ -15,10 +15,10 @@ hands it an RTSP stream, and it pushes smart-detect events back.
 
 | # | Interface | Direction | Transport | Code |
 |---|-----------|-----------|-----------|------|
-| 1 | UBNT discovery | console → device, reply back | UDP/10001 (multicast `233.89.188.1`) | [discovery.py](../diyport/discovery.py) |
-| 2 | Device control API | console → device | HTTPS :443 (self-signed) | [http_api.py](../diyport/http_api.py) |
-| 3 | `ucp4` management channel | device → console | mTLS WebSocket `wss://<console>:7442/`, subprotocol `ucp4` | [ucp4_client.py](../diyport/ucp4_client.py) |
-| 4 | Classic avclient channel | device → console | mTLS WebSocket `wss://<console>:7442/camera/1.0/ws`, subprotocol `secure_transfer` | [avclient.py](../diyport/avclient.py) |
+| 1 | UBNT discovery | console → device, reply back | UDP/10001 (multicast `233.89.188.1`) | [discovery.py](../diyport/protocol/discovery.py) |
+| 2 | Device control API | console → device | HTTPS :443 (self-signed) | [http_api.py](../diyport/protocol/adopt_http.py) |
+| 3 | `ucp4` management channel | device → console | mTLS WebSocket `wss://<console>:7442/`, subprotocol `ucp4` | [ucp4_client.py](../diyport/protocol/ucp4/client.py) |
+| 4 | Classic avclient channel | device → console | mTLS WebSocket `wss://<console>:7442/camera/1.0/ws`, subprotocol `secure_transfer` | [avclient.py](../diyport/protocol/avclient.py) |
 | 5 | Video in | device → console | RTSP `rtsp://<console>:7447/<uri>` (TCP) | `avclient._start_stream` |
 | 6 | Snapshot upload / face DB | device → console | HTTPS POST/GET to a URL the console supplies, mTLS | `avclient._upload_snapshot`, `_download_face_db` |
 

@@ -7,6 +7,7 @@
 ## How-to
 
 - [Install](how-to/install.md): Orange Pi, Raspberry Pi, Intel, Docker, macOS and manual paths.
+- [Docker stacks](how-to/docker.md): host, macvlan, same-host bridge and macOS containers.
 - [ONVIF cameras](how-to/onvif.md): assign a third-party camera and choose copy, transcode, isolated or go mode.
 - [Orchestrator](how-to/orchestrator.md): reporting, control actions and local UI settings.
 - [Troubleshooting](how-to/troubleshooting.md): restart, port collisions, Coral wedges and sleep issues.

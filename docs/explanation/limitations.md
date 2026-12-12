@@ -15,7 +15,7 @@
   `go`; `transcode` and `isolated` re-encode on macOS.
 - In the same-host Docker setup the AI Port is only reachable from that host.
 - Raspberry Pi 4 hardware H.264 decode is instance-limited and flaky; Pi 5 has
-  no hardware decoder. The Pi 5 `install.sh` path is untested against a console;
+  no hardware decoder. The Pi 5 `deploy/linux/install.sh` path is untested against a console;
   Docker is verified.
 - macOS is verified on Apple silicon only, bare metal. Intel Macs are untested.
 - x86_64 is verified for build, smoke test and still-image inference, not a live

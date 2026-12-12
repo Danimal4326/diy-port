@@ -17,7 +17,7 @@ os.environ.setdefault("AIPORT_DETECT_FPS", "10")    # detection rate on every pl
 try:
     import cv2
     import numpy as np
-    import avclient as av
+    from diyport.protocol import avclient as av
 except Exception as exc:  # pragma: no cover
     av = None
     _ERR = exc

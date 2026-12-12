@@ -22,8 +22,8 @@ if _ROOT not in sys.path:
 
 os.environ.setdefault("AIPORT_TICK_S", "0.33")       # tests assume macOS's tick and
 os.environ.setdefault("AIPORT_DETECT_FPS", "10")    # detection rate on every platform
-import avclient as av  # noqa: E402
-import config  # noqa: E402
+from diyport.protocol import avclient as av
+from diyport.core import config
 
 _FFMPEG = shutil.which(av.FFMPEG_BIN) or (av.FFMPEG_BIN if os.path.exists(av.FFMPEG_BIN) else None)
 _CV2 = importlib.util.find_spec("cv2") is not None   # the Frigate motion gate, regions, stationary
@@ -76,7 +76,7 @@ class TestSharedStamp(unittest.TestCase):
 
 class TestSharedDecodeSource(unittest.TestCase):
     def test_on_for_a_transcoded_camera(self):
-        import onvif_push
+        from diyport.protocol.onvif import push as onvif_push
         with mock.patch.object(av._onvif, "source",
                                return_value={"url": "rtsp://cam/1", "fps": 15}), \
                 mock.patch.object(onvif_push, "SHARED_DECODE", True), \
@@ -86,7 +86,7 @@ class TestSharedDecodeSource(unittest.TestCase):
                              ("/tmp/d.sock", (min(av.DETECT_FPS, 15), 15)))
 
     def test_off_or_copy_returns_none(self):
-        import onvif_push
+        from diyport.protocol.onvif import push as onvif_push
         with mock.patch.object(av._onvif, "source",
                                return_value={"url": "rtsp://cam/1", "fps": 15}), \
                 mock.patch.object(onvif_push, "SHARED_DECODE", False), \
@@ -234,7 +234,7 @@ class TestLateDetector(Base):
             import numpy as np
         except ImportError:
             self.skipTest("numpy not installed")
-        from detectors import base
+        from diyport.detect.detectors import base
 
         class Det(base.Detector):
             def __init__(self):
@@ -2669,9 +2669,9 @@ class TestDetectionRate(Base):
                if k not in ("AIPORT_TICK_S", "AIPORT_DETECT_FPS", "AIPORT_MISS_S")}
         out = subprocess.run(
             [sys.executable, "-c",
-             "import avclient as a; print(a.TICK_INTERVAL_S, a.DETECT_FPS,"
+             "from diyport.protocol import avclient as a; print(a.TICK_INTERVAL_S, a.DETECT_FPS,"
              " a.MOTION_MISS_TOLERANCE_TICKS, a.STILL_TICKS)"],
-            cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            cwd=os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
             env=env, capture_output=True, text=True)
         self.assertEqual(out.returncode, 0, out.stderr)
         interval, fps, miss, still = out.stdout.split()
@@ -3245,7 +3245,7 @@ class TestOnvifChannelGeometry(unittest.TestCase):
     the main stream, or the camera's substream on video2/video3."""
 
     def setUp(self):
-        import onvif_push
+        from diyport.protocol.onvif import push as onvif_push
         patcher = mock.patch.object(onvif_push, "FlvPush")
         patcher.start().return_value.start.return_value = mock.Mock()
         self.addCleanup(patcher.stop)
@@ -3303,7 +3303,7 @@ class TestOnvifChannelGeometry(unittest.TestCase):
 
     def test_transcode_reports_what_each_encoder_makes(self):
         # Live 2026-11-04 09:20: video2 encoded at 2000 kbps, reported at 1000000.
-        import onvif_push
+        from diyport.protocol.onvif import push as onvif_push
         self.profiles = [
             {"token": "P1", "encoding": "H264", "width": 2560, "height": 1440, "fps": 20,
              "url": "rtsp://cam/101"},
@@ -3319,7 +3319,7 @@ class TestOnvifChannelGeometry(unittest.TestCase):
                                "video3": (640, 360, 20, 500000)})
 
     def test_transcode_size_beats_a_different_probe_in_the_reply(self):
-        import onvif_push
+        from diyport.protocol.onvif import push as onvif_push
         av._stream_probe["CAMX"] = {"width": 1920, "height": 1080, "fps": 15}
         self.addCleanup(lambda: av._stream_probe.pop("CAMX", None))
         with mock.patch.multiple(onvif_push, MODES=("transcode", {}),

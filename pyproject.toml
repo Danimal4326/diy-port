@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# The emulator's dependencies, with an extra for each detector stack so a CPU or
+# Edge TPU install does not pull the Intel or Rockchip runtime. A checkout runs in
+# place:
+#   python3 -m venv venv && venv/bin/pip install -e ".[cpu]"
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "diyport"
+version = "1.0.0.dev0"
+description = "Self-hosted UniFi Protect AI Port emulator for Orange Pi, Raspberry Pi, x86 and Mac"
+readme = "README.md"
+license = "AGPL-3.0-or-later"
+requires-python = ">=3.11"
+dependencies = [
+    "paramiko>=3.4",
+    "websockets>=12.0",
+    "requests>=2.31",
+    # Imported directly for the console's TLS trust and retry handling.
+    "urllib3>=1.26",
+    "numpy>=1.26",
+]
+
+[project.urls]
+Homepage = "https://github.com/hutchx86/diy-port"
+Documentation = "https://github.com/hutchx86/diy-port/tree/main/docs"
+Issues = "https://github.com/hutchx86/diy-port/issues"
+Changelog = "https://github.com/hutchx86/diy-port/blob/main/docs/changelog.md"
+
+[project.optional-dependencies]
+# Frigate's motion gate, stationary-object checks and face crops.
+opencv = ["opencv-python-headless>=4.9"]
+# CPU and Core ML on Apple silicon; onnxruntime also serves the plate models.
+cpu = ["onnxruntime>=1.18", "opencv-python-headless>=4.9"]
+# Intel GPU, Arc GPU and Core Ultra NPU. It also needs Intel's OpenCL runtime.
+openvino = ["openvino>=2026.0"]
+# Coral USB/PCIe; the host also needs libedgetpu and the udev rule.
+edgetpu = ["ai-edge-litert>=2.1"]
+# Face detection and recognition against Protect's known-faces database.
+faces = ["opencv-python-headless>=4.9"]
+# Licence plates (fast-alpr) with its onnxruntime decoder.
+plates = ["fast-alpr[onnx]"]
+# Norfair's pins would take numpy below 2, so install it without them:
+#   pip install scipy rich && pip install --no-deps norfair==2.3.0 "filterpy>=1.4.5,<2"
+tracker = ["scipy", "rich"]
+# RK3588 NPU: install rknn-toolkit-lite2 from Rockchip's wheel, not PyPI.
+dev = ["openvino"]
+
+[tool.setuptools.packages.find]
+include = ["diyport*"]
+exclude = ["diyport.tests*"]
+
+[tool.setuptools.package-data]
+diyport = ["aiport.cfg", "apple/*.swift", "webui/webui.html"]

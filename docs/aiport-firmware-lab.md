@@ -7,7 +7,7 @@ point of pulling camera streams. The aim is to check diy-port's emulation agains
 real thing; see [aiport-interface.md](aiport-interface.md).
 
 The lab is its own repo, **aiport-fw** (`~/Code/aiport-fw`). Its README has the lab's
-status, open issues, next steps and how to resume; `docker/README.md` there has the
+status, open issues, next steps and how to resume; `docs/how-to/docker.md` there has the
 details. Like [aiport-firmware-notes.md](aiport-firmware-notes.md), this page holds
 findings for diy-port only. No firmware files, extracts or Ubiquiti code go in either repo.
 

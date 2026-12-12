@@ -36,7 +36,7 @@ and in real-camera WebSocket captures:
 - **Not confirmed:** the time fields in an actual `EventSmartDetect` from the firmware.
   The lab can't produce real detections, so none was ever sent.
 
-## What diy-port does now (`diyport/avclient.py`)
+## What diy-port does now (`diyport/protocol/avclient.py`)
 
 Already matches the firmware:
 

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The DIY-Port project
-"""replay.py on synthetic clips (a white box crossing a black frame) with a fake detector
+"""diyport.detect.replay.py on synthetic clips (a white box crossing a black frame) with a fake detector
 that finds it, and record_clip.py's log scan. ffmpeg tests are skipped if it's absent."""
 import importlib.util
 import io
@@ -21,13 +21,13 @@ if _ROOT not in sys.path:
 
 os.environ.setdefault("AIPORT_TICK_S", "0.33")       # tests assume macOS's tick and
 os.environ.setdefault("AIPORT_DETECT_FPS", "10")    # detection rate on every platform
-import avclient as av  # noqa: E402
-import replay  # noqa: E402
+from diyport.protocol import avclient as av
+from diyport.detect import replay
 
 _FFMPEG = shutil.which(av.FFMPEG_BIN)
 _CV2 = importlib.util.find_spec("cv2") is not None   # the Frigate motion gate, regions, stationary
 _spec = importlib.util.spec_from_file_location(
-    "record_clip", os.path.join(os.path.dirname(_ROOT), "scripts", "record_clip.py"))
+    "record_clip", os.path.join(os.path.dirname(_ROOT), "tools", "record_clip.py"))
 record_clip = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(record_clip)
 
@@ -207,7 +207,7 @@ class TestReplay(unittest.TestCase):
         self.assertEqual((done.returncode, done.stdout.strip()), (0, "ok"))
 
 class TestCheck(unittest.TestCase):
-    """replay.check: what a clip's summary misses of its "expect" block."""
+    """diyport.detect.replay.check: what a clip's summary misses of its "expect" block."""
 
     def ev(self, *objects):
         return {"objects": [dict(o) for o in objects]}

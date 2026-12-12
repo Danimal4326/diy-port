@@ -69,7 +69,7 @@ On the AI Port, `ubnt_avclient` sets the system clock from this exchange (and st
 and converted to wall time on that synced clock. diy-port shouldn't set the host's clock.
 It should keep the measured offset and apply it to the wall times it sends.
 
-## What diy-port does now (`diyport/avclient.py`)
+## What diy-port does now (`diyport/protocol/avclient.py`)
 
 - `run()` (around line 2560) connects and sends `ubnt_avclient_hello` straight away;
   there's no time sync.

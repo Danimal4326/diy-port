@@ -18,12 +18,12 @@ if _ROOT not in sys.path:
 
 try:
     import numpy as np
-    import detectors
-    from detectors import postprocess
-    from detectors import edgetpu
-    from detectors import cpu
-    from detectors import openvino as ovdet
-    from detectors.edgetpu import EdgeTpuDetector
+    from diyport.detect import detectors
+    from diyport.detect.detectors import postprocess
+    from diyport.detect.detectors import edgetpu
+    from diyport.detect.detectors import cpu
+    from diyport.detect.detectors import openvino as ovdet
+    from diyport.detect.detectors.edgetpu import EdgeTpuDetector
     _IMPORT_ERR = None
 except Exception as exc:  # numpy missing, etc.
     detectors = None

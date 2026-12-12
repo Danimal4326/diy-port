@@ -13,7 +13,7 @@ _ROOT = os.path.dirname(_HERE)
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-import config  # noqa: E402
+from diyport.core import config
 
 
 class TestNetmask(unittest.TestCase):
@@ -80,36 +80,36 @@ class TestBsdFallbacks(unittest.TestCase):
 
     def test_default_iface_from_route(self):
         route = "   route to: default\ndestination: default\n  interface: en0\n"
-        with mock.patch("config.open", side_effect=OSError, create=True), \
-                mock.patch("config.os.listdir", side_effect=OSError), \
-                mock.patch("config._run", self._outputs(route=route)):
+        with mock.patch("diyport.core.config.open", side_effect=OSError, create=True), \
+                mock.patch("diyport.core.config.os.listdir", side_effect=OSError), \
+                mock.patch("diyport.core.config._run", self._outputs(route=route)):
             self.assertEqual(config._default_iface(), "en0")
 
     def test_mac_prefers_networksetup(self):
         # macOS masks ifconfig's ether as 02:00:00:00:00:00 for most processes.
         masked = self.IFCONFIG.replace("02:11:22:33:44:55", "02:00:00:00:00:00")
         ns = "Ethernet Address: 02:11:22:33:44:55 (Device: en0)\n"
-        with mock.patch("config._run", self._outputs(networksetup=ns, ifconfig=masked)):
+        with mock.patch("diyport.core.config._run", self._outputs(networksetup=ns, ifconfig=masked)):
             self.assertEqual(config._iface_mac("nosuchif0"), "021122334455")
 
     def test_mac_from_ifconfig(self):
-        with mock.patch("config._run", self._outputs(ifconfig=self.IFCONFIG)):
+        with mock.patch("diyport.core.config._run", self._outputs(ifconfig=self.IFCONFIG)):
             self.assertEqual(config._iface_mac("nosuchif0"), "021122334455")
 
     def test_masked_mac_is_unknown(self):
         masked = self.IFCONFIG.replace("02:11:22:33:44:55", "02:00:00:00:00:00")
-        with mock.patch("config._run", self._outputs(ifconfig=masked)):
+        with mock.patch("diyport.core.config._run", self._outputs(ifconfig=masked)):
             self.assertEqual(config._iface_mac("nosuchif0"), "")
 
     def test_ip_from_ifconfig(self):
-        with mock.patch("config.subprocess.run", side_effect=OSError), \
-                mock.patch("config._run", self._outputs(ifconfig=self.IFCONFIG)):
+        with mock.patch("diyport.core.config.subprocess.run", side_effect=OSError), \
+                mock.patch("diyport.core.config._run", self._outputs(ifconfig=self.IFCONFIG)):
             self.assertEqual(config._iface_ip("en0"), "192.0.2.10")
 
     def test_busybox_inet_addr_rejected(self):
         busybox = "eth0  Link encap:Ethernet\n  inet addr:192.0.2.5  Bcast:192.0.2.255\n"
-        with mock.patch("config.subprocess.run", side_effect=OSError), \
-                mock.patch("config._run", self._outputs(ifconfig=busybox)):
+        with mock.patch("diyport.core.config.subprocess.run", side_effect=OSError), \
+                mock.patch("diyport.core.config._run", self._outputs(ifconfig=busybox)):
             self.assertIsNone(config._iface_ip("eth0"))
 
 

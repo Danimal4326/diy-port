@@ -17,8 +17,8 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-import onvif_push  # noqa: E402
-import onvif_restream as rs  # noqa: E402
+from diyport.protocol.onvif import push as onvif_push
+from diyport.protocol.onvif import restream as rs
 
 DEST = "tcp://127.0.0.1:1?retryInterval=1&connectTimeout=5"
 
@@ -190,7 +190,7 @@ class TestMainLogging(unittest.TestCase):
         with mock.patch.object(rs, "_private_pipes",
                                return_value=(io.StringIO(line), io.StringIO())), \
                 mock.patch.object(rs, "Process", return_value=IdleProcess()), \
-                mock.patch("config.apply_logging"), \
+                mock.patch("diyport.core.config.apply_logging"), \
                 self.assertLogs("aiport-onvif", "WARNING") as logs:
             rs.main(["diyport-onvif", "CAM"])
         output = "\n".join(logs.output)
@@ -212,7 +212,7 @@ class TestMainLogging(unittest.TestCase):
         with mock.patch.object(rs, "_private_pipes",
                                return_value=(io.StringIO(line), io.StringIO())), \
                 mock.patch.object(rs, "Process", return_value=BrokenProcess()), \
-                mock.patch("config.apply_logging"), \
+                mock.patch("diyport.core.config.apply_logging"), \
                 self.assertLogs("aiport-onvif", "ERROR") as logs:
             rs.main(["diyport-onvif", "CAM"])
         output = "\n".join(logs.output)

@@ -34,13 +34,13 @@ binaries.**
 git clone https://github.com/hutchx86/diy-port && cd diy-port
 
 # Orange Pi 5 Plus (RK3588, NPU)
-sudo scripts/install.sh --console <console-ip> [--parent-iface <iface>]
+sudo deploy/linux/install.sh --console <console-ip> [--parent-iface <iface>]
 
 # Raspberry Pi 5 + Coral, or Linux CPU, bare metal
-sudo scripts/install.sh --console <console-ip> --accel edgetpu   # or cpu
+sudo deploy/linux/install.sh --console <console-ip> --accel edgetpu   # or cpu
 
 # x86_64 / Raspberry Pi 4/5 with Docker
-AIPORT_CONSOLE_HOST=<console-ip> docker compose up -d --build
+AIPORT_CONSOLE_HOST=<console-ip> docker compose -f deploy/docker/compose.yaml up -d --build
 ```
 
 Then adopt **AI Port** in Protect and pair a camera to it. macOS runs bare
@@ -131,16 +131,20 @@ hardware and model are present.
 - Go 1.27.4 to build the Go restreamer sidecar.
 - ffmpeg; optional GStreamer for ONVIF transcode on macOS.
 - Root for UDP/10001 and TCP/443, plus LAN L2 broadcast.
-- Model assets downloaded by `scripts/fetch_models.py`; they are not committed.
+- Model assets downloaded by `tools/fetch_models.py`; they are not committed.
 
 ## Repository layout
 
 ```
-diyport/              Python emulator, detectors, tests and instance manager
+diyport/              Python package: core, protocol, detect, host, targets,
+                      orchestrator, webui and tests
+deploy/docker/        Dockerfile, compose files, entrypoint and smoke test
+deploy/linux/         systemd installer
+deploy/macos/         launchd and service wrappers
+tools/                model fetch, detector check, clip recording and lab helpers
 go-restreamer/        Go ONVIF restreamer sidecar
-docker/               Dockerfile, compose examples and smoke test
-scripts/              install, model download, detector checks, launchd helpers
 docs/                 published documentation; start at docs/README.md
+pyproject.toml        package metadata, dependencies and backend extras
 ```
 
 Full documentation: [docs/README.md](docs/README.md). The internal Python
@@ -152,10 +156,10 @@ The install path depends on the hardware. Every path installs a systemd
 instance or a container, downloads the model for the selected backend, and
 starts the five-view console on `127.0.0.1:8090` where applicable.
 
-- Orange Pi 5 Plus: `sudo scripts/install.sh --console <ip>`.
+- Orange Pi 5 Plus: `sudo deploy/linux/install.sh --console <ip>`.
 - Raspberry Pi 5 + Coral: add `--accel edgetpu`.
 - Intel GPU or NPU: add `--accel openvino`.
-- CPU Docker: `AIPORT_CONSOLE_HOST=<ip> docker compose up -d --build`.
+- CPU Docker: `AIPORT_CONSOLE_HOST=<ip> docker compose -f deploy/docker/compose.yaml up -d --build`.
 - macOS: bare metal, with `caffeinate` and a launchd service.
 
 Full commands, options and caveats are in
@@ -195,10 +199,10 @@ control are in [docs/how-to/orchestrator.md](docs/how-to/orchestrator.md).
 ## Verification
 
 ```sh
-cd diyport && python3 -m unittest discover -s tests -v
-cd ../go-restreamer && go test -race ./... && go build ./...
-cd .. && docker build -f docker/Dockerfile -t diyport-cpu .
-./docker/run-smoke-test.sh
+python3 -m unittest discover -s diyport/tests -t . -v
+(cd go-restreamer && go test -race ./... && go build ./...)
+docker build -f deploy/docker/Dockerfile -t diyport-cpu .
+./deploy/docker/run-smoke-test.sh
 ```
 
 The Python suite covers the protocol, detectors, configuration, instance

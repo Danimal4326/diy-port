@@ -9,8 +9,8 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-import config  # noqa: E402
-import http_api  # noqa: E402
+from diyport.core import config
+from diyport.protocol import adopt_http as http_api
 
 BAD = (
     {"hosts": 5}, {"hosts": {"a": 1}}, {"hosts": "console:7442"}, {"hosts": [5]},

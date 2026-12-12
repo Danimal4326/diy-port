@@ -1,7 +1,7 @@
 # Orchestrator reporting and control
 
 A diy-port instance can report to a diy-orchestrator and accept typed control
-actions. The reporter is a separate `stage6_orchestrator` child; it starts
+actions. The reporter is a separate `diyport.orchestrator` child; it starts
 automatically and idles until configured.
 
 ## Configure

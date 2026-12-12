@@ -14,7 +14,7 @@ if _ROOT not in sys.path:
 
 import numpy as np  # noqa: E402
 
-import enrich  # noqa: E402
+from diyport.detect import enrich
 
 
 def _solid(rgb, size=64):
@@ -91,7 +91,7 @@ class TestCoordHelpers(unittest.TestCase):
 os.environ.setdefault("AIPORT_TICK_S", "0.33")       # tests assume macOS's tick and
 os.environ.setdefault("AIPORT_DETECT_FPS", "10")    # detection rate on every platform
 try:
-    import avclient
+    from diyport.protocol import avclient
     _AV_ERR = None
 except Exception as exc:  # websockets/requests missing
     avclient = None

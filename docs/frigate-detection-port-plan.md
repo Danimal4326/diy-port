@@ -27,14 +27,14 @@ decided after step 5.
 
 ### Step 0. Replay harness (prerequisite)
 
-Done: `diyport/replay.py`, `scripts/record_clip.py`, `diyport/tests/test_replay.py`
+Done: `diyport/detect/replay.py`, `tools/record_clip.py`, `diyport/tests/test_replay.py`
 (see "Replaying clips" in `diyport/README.md`). Golden clips still to record.
 
 Every change so far was judged on live events after a restart. Instead:
 
-- `scripts/record_clip.sh <camera-uri> <seconds> <name>`: `ffmpeg -rtsp_transport tcp -i ... -c copy`
+- `tools/record_clip.py <camera-uri> <seconds> <name>`: records a clip with `ffmpeg`.
   into `~/diyport-clips/<name>.mp4` (outside git; the clips show the property).
-- `diyport/replay.py <clip> [--camera-dims WxH] [--zones json]`: runs the same ffmpeg filter
+- `diyport/detect/replay.py <clip> [--camera-dims WxH] [--zones json]`: runs the same ffmpeg filter
   graph on the file, feeds frames through `_motion_tick` with a fake websocket and a fake
   clock driven by frame timestamps, and prints the timeline of enter/moving/leave per tracker,
   plus a summary (events, objects, false events).
@@ -88,10 +88,10 @@ Size: small. Net code removed.
 
 ### Step 3. Frigate's motion detector (item 2)
 
-Done: `diyport/motion.py`; the gate is on everywhere again. Also fixed on the way: a tick the gate
+Done: `diyport/detect/motion.py`; the gate is on everywhere again. Also fixed on the way: a tick the gate
 skipped took the wall clock instead of its frame's time.
 
-Port `frigate/motion/improved_motion.py` (`ImprovedMotionDetector`) as `diyport/motion.py`:
+Port `frigate/motion/improved_motion.py` (`ImprovedMotionDetector`) as `diyport/detect/motion.py`:
 
 - 100 px high grayscale, contrast stretched to the 4th-96th percentile averaged over 50 frames,
   Gaussian blur (cv2 instead of scipy, to avoid a dependency), background as a running average
@@ -111,7 +111,7 @@ Frigate's, which are well exercised.
 
 ### Step 4. Pixel-based "did the parked object move" (item 4)
 
-Done: `diyport/stationary.py`, used by `_parked_spot_unchanged` in `avclient.py`.
+Done: `diyport/detect/stationary.py`, used by `_parked_spot_unchanged` in `avclient.py`.
 
 Port `frigate/track/stationary_classifier.py` (`StationaryMotionClassifier`):
 

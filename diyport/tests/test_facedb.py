@@ -15,12 +15,12 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-import facedb  # noqa: E402
+from diyport.detect import facedb
 
 os.environ.setdefault("AIPORT_TICK_S", "0.33")       # tests assume macOS's tick and
 os.environ.setdefault("AIPORT_DETECT_FPS", "10")    # detection rate on every platform
 try:
-    import avclient as av
+    from diyport.protocol import avclient as av
 except Exception:  # pragma: no cover
     av = None
 

@@ -14,16 +14,10 @@ from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from unittest import mock
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
-_ROOT = os.path.dirname(_HERE)
-for _path in (_ROOT, os.path.join(_ROOT, "stage6_orchestrator")):
-    if _path not in sys.path:
-        sys.path.insert(0, _path)
-
-import client  # noqa: E402
-import control  # noqa: E402
-import payload  # noqa: E402
-import settings  # noqa: E402
+from diyport.orchestrator import client
+from diyport.orchestrator import control
+from diyport.orchestrator import payload
+from diyport.orchestrator import settings
 
 for _key in [k for k in os.environ if k.startswith("DIY_ORCHESTRATOR_")]:
     os.environ.pop(_key, None)
@@ -705,7 +699,7 @@ class TestReviewFixes(unittest.TestCase):
 
 class TestReporterLoop(unittest.TestCase):
     def setUp(self):
-        import reporter  # noqa: E402 - imports sysinfo_server, so keep it local
+        from diyport.orchestrator import reporter
         self.reporter = reporter
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -793,7 +787,7 @@ class TestReporterLoop(unittest.TestCase):
         self.assertEqual(status["last_error"], "unknown_integration")
 
     def test_control_poll_uses_a_long_wait(self):
-        import control
+        from diyport.orchestrator import control
         stop = mock.MagicMock()
         stop.is_set.side_effect = [False, True]
         seen = {}
@@ -904,7 +898,7 @@ class TestRetryAction(unittest.TestCase):
             self.assertEqual(waits, [want])
 
     def test_wait_or_wake_returns_early_and_clears(self):
-        import reporter
+        from diyport.orchestrator import reporter
         stop = threading.Event()
         wake = threading.Event()
         wake.set()
@@ -914,7 +908,7 @@ class TestRetryAction(unittest.TestCase):
         self.assertFalse(wake.is_set())
 
     def test_wait_or_wake_stops_on_stop(self):
-        import reporter
+        from diyport.orchestrator import reporter
         stop = threading.Event()
         stop.set()
         self.assertFalse(reporter._wait_or_wake(stop, None, 5))
@@ -923,7 +917,7 @@ class TestRetryAction(unittest.TestCase):
 
 class SampleBufferTest(unittest.TestCase):
     def test_sampler_fills_and_drops_delivered(self):
-        import reporter
+        from diyport.orchestrator import reporter
         count = {"n": 0}
 
         def collect():

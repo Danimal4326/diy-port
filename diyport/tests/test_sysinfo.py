@@ -15,15 +15,8 @@ from http.server import ThreadingHTTPServer
 from unittest import mock
 from urllib import request
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
-_ROOT = os.path.dirname(_HERE)
-_ORCH = os.path.join(_ROOT, "stage6_orchestrator")
-for _path in (_ROOT, _ORCH):
-    if _path not in sys.path:
-        sys.path.insert(0, _path)
-
-import sysinfo_server  # noqa: E402
-import settings as orch_settings  # noqa: E402
+from diyport.webui import server as sysinfo_server
+from diyport.orchestrator import settings as orch_settings
 
 
 class TestBindDefault(unittest.TestCase):
@@ -492,7 +485,7 @@ class TestConsoleHTTP(unittest.TestCase):
         sysinfo_server.activity.record(self.d, "detections")
         code, _ = self._post("/api/activity/clear", {"instance": "main"})
         self.assertEqual(code, 200)
-        self.assertFalse(os.path.exists(os.path.join(self.d, "activity.jsonl")))
+        self.assertFalse(os.path.exists(os.path.join(self.d, "diyport.host.activity.jsonl")))
 
     def test_path_test(self):
         with mock.patch.object(sysinfo_server.targets, "test_path", return_value={
@@ -539,7 +532,7 @@ class TestRetryRoute(unittest.TestCase):
             self.assertTrue(os.path.exists(orch_settings.retry_path(self.d)))
 
     def test_reporter_consumes_the_flag_file(self):
-        import reporter
+        from diyport.orchestrator import reporter
         orch_settings.request_retry(self.d)
         stop = threading.Event()
         wake = threading.Event()
@@ -549,7 +542,7 @@ class TestRetryRoute(unittest.TestCase):
         self.assertFalse(os.path.exists(orch_settings.retry_path(self.d)))
 
     def test_report_loop_runs_a_cycle_before_its_first_wait(self):
-        import reporter
+        from diyport.orchestrator import reporter
         order = []
         stop = threading.Event()
 

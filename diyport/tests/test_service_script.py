@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The DIY-Port project
-"""scripts/diyport_service.sh against a stub diy-port (DIYPORT_SERVICE_TEST): settings from the
+"""deploy/macos/diyport_service.sh against a stub diy-port (DIYPORT_SERVICE_TEST): settings from the
 env file, a restart on touch, a clean stop on Ctrl-C, diy-port in its own process group, a
-diy-port left by an earlier start stopped first; and scripts/log_writer.py's rotation."""
+diy-port left by an earlier start stopped first; and deploy/macos/log_writer.py's rotation."""
 import os
 import signal
 import subprocess
@@ -12,7 +12,7 @@ import textwrap
 import time
 import unittest
 
-SCRIPTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "scripts")
+SCRIPTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "deploy", "macos")
 SCRIPT = os.path.join(SCRIPTS, "diyport_service.sh")
 sys.path.insert(0, SCRIPTS)
 import log_writer  # noqa: E402

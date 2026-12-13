@@ -19,11 +19,13 @@ if _ROOT not in sys.path:
 try:
     import numpy as np
     from diyport.detect import detectors
+    from diyport.detect import modeld
     from diyport.detect.detectors import postprocess
     from diyport.detect.detectors import edgetpu
     from diyport.detect.detectors import cpu
     from diyport.detect.detectors import openvino as ovdet
     from diyport.detect.detectors.edgetpu import EdgeTpuDetector
+    from diyport.detect.detectors.shared import SharedDetector
     _IMPORT_ERR = None
 except Exception as exc:  # numpy missing, etc.
     detectors = None
@@ -199,6 +201,25 @@ class TestResolve(unittest.TestCase):
     def test_unknown_name(self):
         with self.assertRaises(ValueError):
             detectors.resolve("tpu9000")
+
+
+@unittest.skipIf(detectors is None, f"detectors unavailable ({_IMPORT_ERR})")
+class TestSharedDetector(unittest.TestCase):
+    def test_maps_key_labels_and_filters(self):
+        found = [
+            {"label": "car", "score": 0.8, "box": [1, 2, 3, 4]},
+            {"label": "person", "score": 0.9, "box": [5, 6, 7, 8]},
+            {"label": "toaster", "score": 0.7, "box": [0, 0, 1, 1]},
+        ]
+        with mock.patch.object(SharedDetector, "available", return_value=(True, "")), \
+                mock.patch.object(modeld, "detect", return_value=found):
+            det = SharedDetector()
+            results = det.detect(np.zeros((10, 20, 3), np.uint8), min_score=0.85)
+        self.assertEqual([r["objectType"] for r in results], ["person"])
+        self.assertEqual(results[0]["box"], (5.0, 6.0, 7.0, 8.0))
+
+    def test_explicit_name(self):
+        self.assertIs(detectors.resolve("shared"), SharedDetector)
 
 
 @unittest.skipIf(detectors is None, f"detectors unavailable ({_IMPORT_ERR})")

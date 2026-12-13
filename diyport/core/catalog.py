@@ -13,7 +13,7 @@ import math
 import re
 
 OFF_VALUES = {"0", "false", "no", "off"}
-DETECTORS = ("auto", "rknn", "edgetpu", "openvino", "cpu", "none")
+DETECTORS = ("auto", "shared", "rknn", "edgetpu", "openvino", "cpu", "none")
 AUTO_FLAGS = ("auto", "1", "0")
 HWDEC = ("auto", "rkmpp", "v4l2m2m", "videotoolbox", "none")
 OV_DEVICES = ("auto", "CPU", "GPU", "NPU")

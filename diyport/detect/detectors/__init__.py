@@ -17,13 +17,14 @@ from .cpu import CpuDetector
 from .edgetpu import EdgeTpuDetector
 from .openvino import OpenVinoDetector
 from .rknn import RknnDetector
+from .shared import SharedDetector
 
 log = logging.getLogger("aiport-detector")
 
-BACKENDS = {cls.NAME: cls for cls in (RknnDetector, EdgeTpuDetector, OpenVinoDetector,
-                                      CpuDetector)}
-# Fastest first; cpu is the fallback that works everywhere.
-AUTO_ORDER = ("rknn", "edgetpu", "openvino", "cpu")
+BACKENDS = {cls.NAME: cls for cls in (SharedDetector, RknnDetector, EdgeTpuDetector,
+                                      OpenVinoDetector, CpuDetector)}
+# Fastest first; the shared key detector comes first when its socket is live.
+AUTO_ORDER = ("shared", "rknn", "edgetpu", "openvino", "cpu")
 
 
 def probe(model_path=None):

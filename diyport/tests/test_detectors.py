@@ -241,6 +241,18 @@ class TestSharedDetector(unittest.TestCase):
         self.assertEqual(results[0]["objectType"], "person")
         post.assert_called_once()
 
+    def test_discovery_finds_a_local_http_daemon(self):
+        with mock.patch.object(modeld, "http_healthy",
+                               side_effect=lambda url: url == "http://127.0.0.1:8090"):
+            self.assertEqual(modeld.discover(), ("url", "http://127.0.0.1:8090"))
+
+    def test_remote_url_is_not_auto_discovery(self):
+        with mock.patch.object(modeld, "remote_url", return_value="http://remote:8090"), \
+                mock.patch.object(modeld, "discover", return_value=None), \
+                mock.patch.object(modeld, "http_healthy", return_value=True):
+            self.assertFalse(SharedDetector.available()[0])
+            self.assertTrue(RemoteDetector.available()[0])
+
     def test_falls_back_when_the_service_dies(self):
         class Local:
             def detect(self, frame, min_score=None):

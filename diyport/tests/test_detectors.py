@@ -287,13 +287,16 @@ class TestSharedDetector(unittest.TestCase):
             self.assertNotIn(detectors.resolve_local().NAME, ("shared", "remote"))
 
     def test_malformed_daemon_answer_falls_back(self):
-        self._daemon(return_value=[{"label": "person", "score": "x",
-                                    "box": [1, 2, 3, 4]}])
-        det = SharedDetector(local=self._local())
-        det._next_look = 0
-        got = det.detect(np.zeros((4, 4, 3), np.uint8))
-        self.assertEqual(got[0]["label"], "local")
-        self.assertIsNone(det._daemon)
+        for bad in ([{"label": "person", "score": "x", "box": [1, 2, 3, 4]}],
+                    [{"label": "person", "score": 0.9, "box": [1, 2, 3]}],
+                    [{"label": "person", "score": 0.9, "box": [1, 2, 3, 4, 5]}]):
+            with self.subTest(bad=bad):
+                self._daemon(return_value=bad)
+                det = SharedDetector(local=self._local())
+                det._next_look = 0
+                got = det.detect(np.zeros((4, 4, 3), np.uint8))
+                self.assertEqual(got[0]["label"], "local")
+                self.assertIsNone(det._daemon)
 
     def test_auto_discovery_does_not_send_the_remote_token(self):
         with mock.patch.object(modeld, "http_request") as post:

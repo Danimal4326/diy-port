@@ -7,6 +7,7 @@ socket and maps the returned COCO labels to AI Port's object types. It falls bac
 to the normal local backends when the socket is absent.
 """
 import logging
+import math
 import os
 import threading
 import time
@@ -30,8 +31,14 @@ def _map_results(found, min_score=None):
             continue
         score = float(item.get("score") or 0.0)
         box = item.get("box") or [0, 0, 0, 0]
+        try:
+            coords = tuple(float(v) for v in box)
+        except (TypeError, ValueError) as e:
+            raise ValueError(f"invalid detection box: {box!r}") from e
+        if len(coords) != 4 or not all(math.isfinite(v) for v in coords):
+            raise ValueError(f"invalid detection box: {box!r}")
         results.append({"objectType": mapped, "label": label, "score": score,
-                        "box": tuple(float(v) for v in box)})
+                        "box": coords})
     results.sort(key=lambda r: -r["score"])
     if min_score is not None:
         results = [r for r in results if r["score"] >= min_score]

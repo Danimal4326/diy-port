@@ -23,12 +23,17 @@ yourself.
 
 ## Shared inference
 
-The key's Docker stack publishes an inference daemon on host port `8090`. The
-port's `auto` and `shared` detectors discover a local daemon, then fall back to a
-local backend. The host stack checks `127.0.0.1:8090`; the bridge and macOS
-stacks check `host.docker.internal:8090`; both also check a Unix socket when one
-exists. The macvlan stack cannot see the host's loopback, so set
-`AIPORT_DETECTOR=remote` and `AIPORT_MODELD_URL` to the host's LAN address.
+The key's inference stack is a separate Compose project. Start it once per host:
+
+```bash
+docker compose -f deploy/docker/compose.inference.yaml up -d --build
+```
+
+It creates the `diy-inference` network. The port's `auto` and `shared` detectors discover
+`inference:8090` on that network, `host.docker.internal:8090` from a bridge, `127.0.0.1:8090`
+from host networking, or a Unix socket, then fall back to a local backend. The macvlan and
+bridge stacks join `diy-inference`; the host stack uses the published port. The macvlan stack
+cannot use `127.0.0.1`, so keep the external network or set a remote URL.
 
 | Variable | Meaning |
 | --- | --- |

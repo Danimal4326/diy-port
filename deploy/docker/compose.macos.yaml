@@ -32,8 +32,13 @@ services:
     shm_size: 256m   # per-camera snapshot JPEGs live in /dev/shm
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    networks: [diy-inference]
     volumes:
       - diyport-macos-data:/data
+
+networks:
+  diy-inference:
+    external: true
 
 volumes:
   diyport-macos-data:

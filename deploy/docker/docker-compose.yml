@@ -53,6 +53,7 @@ services:
     networks:
       aiport:
         ipv4_address: ${AIPORT_IP:-192.0.2.10}
+      diy-inference: {}
 
 networks:
   aiport:
@@ -64,6 +65,8 @@ networks:
     ipam:
       config:
         - subnet: ${AIPORT_SUBNET:-192.0.2.0/24}
+  diy-inference:
+    external: true
 
 volumes:
   aiport-data:

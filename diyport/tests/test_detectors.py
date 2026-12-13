@@ -6,6 +6,7 @@ isn't importable; no accelerator is needed. The OpenVINO runtime tests build
 tiny models in memory and run them on OpenVINO's CPU plugin (skipped without
 `pip install openvino`).
 """
+import io
 import os
 import sys
 import unittest
@@ -246,6 +247,34 @@ class TestSharedDetector(unittest.TestCase):
         with mock.patch.object(modeld, "http_healthy",
                                side_effect=lambda url, **kw: url == "http://127.0.0.1:8090"):
             self.assertEqual(modeld.discover(wait=0), ("url", "http://127.0.0.1:8090"))
+
+    def test_discovery_finds_the_diy_inference_alias(self):
+        with mock.patch.object(modeld, "http_healthy",
+                               side_effect=lambda url, **kw: url == "http://diy-inference:8090"):
+            self.assertEqual(modeld.discover(wait=0), ("url", "http://diy-inference:8090"))
+
+    def test_health_rejects_a_different_service(self):
+        body = b'{"ok":true,"service":"other","api":1}'
+        with mock.patch.object(modeld, "_open", return_value=io.BytesIO(body)):
+            self.assertFalse(modeld.http_healthy("http://daemon"))
+
+    def test_health_accepts_the_legacy_key_record(self):
+        body = b'{"ok":true,"model":"fixture","device":"CPU"}'
+        with mock.patch.object(modeld, "_open", return_value=io.BytesIO(body)):
+            self.assertTrue(modeld.http_healthy("http://daemon"))
+
+    def test_health_rejects_an_unknown_api(self):
+        for api in (0, 2, True):
+            body = ('{"ok":true,"service":"diy-inference","api":%s}' % api).encode()
+            with self.subTest(api=api), \
+                    mock.patch.object(modeld, "_open", return_value=io.BytesIO(body)):
+                self.assertFalse(modeld.http_healthy("http://daemon"))
+
+    def test_health_rejects_a_partial_version_record(self):
+        for body in (b'{"ok":true,"service":"diy-inference"}', b'{"ok":true,"api":1}'):
+            with self.subTest(body=body), \
+                    mock.patch.object(modeld, "_open", return_value=io.BytesIO(body)):
+                self.assertFalse(modeld.http_healthy("http://daemon"))
 
     def test_remote_url_is_not_auto_discovery(self):
         with mock.patch.object(modeld, "remote_url", return_value="http://remote:8090"), \

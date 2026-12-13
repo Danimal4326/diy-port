@@ -77,7 +77,9 @@ class SharedDetector(Detector):
         return modeld.discover(wait=0)
 
     def _send(self, daemon, frame_rgb):
-        return modeld.send(daemon, frame_rgb, token="")
+        configured = modeld.remote_url().rstrip("/")
+        token = modeld.remote_token() if configured and daemon[1].rstrip("/") == configured else ""
+        return modeld.send(daemon, frame_rgb, token=token)
 
     def _local(self):
         """The local backend, loaded only while the daemon is away."""

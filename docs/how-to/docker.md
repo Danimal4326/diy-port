@@ -23,17 +23,16 @@ yourself.
 
 ## Shared inference
 
-The key's inference stack is a separate Compose project. Start it once per host:
+The shared detector is a separate `diy-inference` service. Install it once per host from the
+`diy-inference` repository: `deploy/docker/install.sh`, `deploy/linux/install.sh` or
+`deploy/macos/install.sh`. The Docker project creates the `diy-inference` network.
 
-```bash
-docker compose -f deploy/docker/compose.inference.yaml up -d --build
-```
-
-It creates the `diy-inference` network. The port's `auto` and `shared` detectors discover
-`inference:8090` on that network, `host.docker.internal:8090` from a bridge, `127.0.0.1:8090`
-from host networking, or a Unix socket. Without one, or while it is away or refuses frames, they
-run a local backend and look again every 30 seconds (`AIPORT_DETECTOR=auto` with no
-`AIPORT_MODEL_PATH`, or `shared`). The macvlan, bridge
+The port's `auto` and `shared` detectors discover `inference:8090` on the key stack,
+`diy-inference:8090` on the standalone project, `host.docker.internal:8090` from a bridge,
+`127.0.0.1:8090` from host networking, or a Unix socket. Without one, or while it is away or
+refuses frames, they run a local backend and look again every 30 seconds
+(`AIPORT_DETECTOR=auto` with no `AIPORT_MODEL_PATH`, or `shared`). The
+macvlan, bridge
 and macOS stacks join `diy-inference`; the host stack uses the published port. They start with
 or without the inference stack, in either order; Compose warns that the second project did not
 create the network, which is expected. The macvlan stack cannot use `127.0.0.1`, so keep the

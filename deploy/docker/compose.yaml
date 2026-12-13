@@ -28,6 +28,12 @@ services:
       AIPORT_NAME: "${AIPORT_NAME:-AI Port}"
       AIPORT_IFACE: "${AIPORT_IFACE:-}"
       AIPORT_DEBUG: "${AIPORT_DEBUG:-}"
+      # A local diy-key inference container is preferred when it answers. Override the
+      # URL for another container or a remote daemon.
+      AIPORT_DETECTOR: "${AIPORT_DETECTOR:-auto}"
+      AIPORT_MODELD_URL: "${AIPORT_MODELD_URL:-http://127.0.0.1:8090}"
+      AIPORT_MODELD_TOKEN: "${AIPORT_MODELD_TOKEN:-}"
+      AIPORT_MODELD_INPUT_SIZE: "${AIPORT_MODELD_INPUT_SIZE:-640}"
     # Persist adoption state/certs across `up -d --build`.
     command: ["--state-dir", "/data"]
     shm_size: 256m   # per-camera snapshot JPEGs live in /dev/shm

@@ -21,6 +21,26 @@ on that board. Coral device passthrough is wired into the bridge stack
 you add `--device-cgroup-rule 'c 189:* rmw' -v /dev/bus/usb:/dev/bus/usb`
 yourself.
 
+## Shared inference
+
+The key's Docker stack publishes an inference daemon on host port `8090`. The
+port's `auto` detector uses it when `AIPORT_MODELD_URL` answers, then falls back
+to a local backend. The host stack defaults to `http://127.0.0.1:8090`; the
+bridge and macOS stacks default to `http://host.docker.internal:8090`. The
+macvlan stack has no default because `127.0.0.1` is the container itself; set
+`AIPORT_MODELD_URL` to the host's LAN address.
+
+| Variable | Meaning |
+| --- | --- |
+| `AIPORT_DETECTOR` | `auto` (default), `shared`, or a local backend |
+| `AIPORT_MODELD_URL` | Inference daemon URL, local or remote |
+| `AIPORT_MODELD_TOKEN` | Bearer token when the daemon requires one |
+| `AIPORT_MODELD_INPUT_SIZE` | Frame size decoded for the shared detector (default 640) |
+
+To use a different inference container or a remote daemon, set
+`AIPORT_MODELD_URL` and, if needed, `AIPORT_MODELD_TOKEN`. The port does not
+need the key image or a local model when `shared` is healthy.
+
 There are two deployment shapes, for two different console locations:
 
 | Console location | Use | Network |

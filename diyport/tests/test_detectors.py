@@ -205,6 +205,15 @@ class TestResolve(unittest.TestCase):
 
 @unittest.skipIf(detectors is None, f"detectors unavailable ({_IMPORT_ERR})")
 class TestSharedDetector(unittest.TestCase):
+    def test_uses_http_url_when_configured(self):
+        with mock.patch.object(modeld, "url", return_value="http://inference:8090"), \
+                mock.patch.object(modeld, "http_request",
+                                  return_value=[{"label": "person", "score": 0.9,
+                                                 "box": [1, 2, 3, 4]}]) as post:
+            got = modeld.detect(np.zeros((4, 4, 3), np.uint8))
+        self.assertEqual(got[0]["label"], "person")
+        post.assert_called_once()
+
     def test_maps_key_labels_and_filters(self):
         found = [
             {"label": "car", "score": 0.8, "box": [1, 2, 3, 4]},

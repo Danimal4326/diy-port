@@ -26,6 +26,12 @@ services:
       AIPORT_IFACE: "${AIPORT_IFACE:-eth0}"
       AIPORT_MAC: "FCECDA000001"   # must match mac_address below (protocol identity)
       AIPORT_DEVICE_ID: "${AIPORT_DEVICE_ID:-}"  # unique per instance
+      # The inference container publishes :8090 on the host. A macvlan instance must use
+      # the host's LAN address, not 127.0.0.1; set AIPORT_MODELD_URL explicitly.
+      AIPORT_DETECTOR: "${AIPORT_DETECTOR:-auto}"
+      AIPORT_MODELD_URL: "${AIPORT_MODELD_URL:-}"
+      AIPORT_MODELD_TOKEN: "${AIPORT_MODELD_TOKEN:-}"
+      AIPORT_MODELD_INPUT_SIZE: "${AIPORT_MODELD_INPUT_SIZE:-640}"
     command: ["--state-dir", "/data"]
     volumes:
       - diyport-data:/data

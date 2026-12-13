@@ -9,6 +9,7 @@ import json
 import os
 import socket
 import struct
+from urllib import error, request as urlrequest
 
 import numpy as np
 
@@ -19,7 +20,14 @@ def socket_path():
     return (os.environ.get("AIPORT_MODELD_SOCKET") or DEFAULT_SOCKET).strip()
 
 
+def url():
+    return (os.environ.get("AIPORT_MODELD_URL") or "").strip()
+
+
 def available(path=None, timeout=0.3):
+    remote = url()
+    if remote:
+        return http_healthy(remote, timeout)
     path = path or socket_path()
     if not path or not os.path.exists(path):
         return False
@@ -30,6 +38,40 @@ def available(path=None, timeout=0.3):
         return True
     except OSError:
         return False
+
+
+def http_healthy(remote, timeout=1.5):
+    if not remote:
+        return False
+    try:
+        with urlrequest.urlopen(remote.rstrip("/") + "/health", timeout=timeout) as resp:
+            return 200 <= resp.status < 300
+    except (OSError, error.HTTPError, ValueError):
+        return False
+
+
+def http_request(remote, image_rgb, *, token=None, timeout=30.0):
+    image = np.ascontiguousarray(image_rgb, dtype=np.uint8)
+    height, width = image.shape[:2]
+    headers = {
+        "Content-Type": "application/octet-stream",
+        "X-Frame-Width": str(width),
+        "X-Frame-Height": str(height),
+        "X-Frame-Format": "rgb24",
+    }
+    token = token if token is not None else os.environ.get("AIPORT_MODELD_TOKEN", "")
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    req = urlrequest.Request(remote.rstrip("/") + "/infer", data=image.tobytes(),
+                             headers=headers, method="POST")
+    try:
+        with urlrequest.urlopen(req, timeout=timeout) as resp:
+            body = json.loads(resp.read())
+    except error.HTTPError as e:
+        raise OSError(e.read().decode("utf-8", "replace") or str(e)) from e
+    if "error" in body:
+        raise OSError(body["error"])
+    return body.get("detections") or []
 
 
 def _recv_exact(conn, size):
@@ -45,6 +87,9 @@ def _recv_exact(conn, size):
 
 def detect(image_rgb, *, path=None, timeout=10.0):
     """Return [{"label", "score", "box": [x1,y1,x2,y2]}] from the key's detector."""
+    remote = url()
+    if remote:
+        return http_request(remote, image_rgb, timeout=timeout)
     path = path or socket_path()
     image = np.ascontiguousarray(image_rgb, dtype=np.uint8)
     height, width = image.shape[:2]

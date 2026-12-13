@@ -24,7 +24,9 @@ services:
       AIPORT_HOSTNAME: "${AIPORT_HOSTNAME:-diyport}"
       AIPORT_NAME: "${AIPORT_NAME:-AI Port}"
       AIPORT_IFACE: "${AIPORT_IFACE:-eth0}"
-      AIPORT_MAC: "FCECDA000001"   # must match mac_address below (protocol identity)
+      # Protocol identity, and the LAN MAC below. With colons (FC:EC:DA:00:00:01):
+      # Docker rejects a mac_address without them.
+      AIPORT_MAC: "${AIPORT_MAC:?set AIPORT_MAC, e.g. FC:EC:DA:00:00:01}"
       AIPORT_DEVICE_ID: "${AIPORT_DEVICE_ID:-}"  # unique per instance
       # The macvlan instance joins diy-inference, so auto discovers inference:8090.
       # For another inference host, set AIPORT_DETECTOR=remote and AIPORT_MODELD_URL.
@@ -35,14 +37,19 @@ services:
     command: ["--state-dir", "/data"]
     volumes:
       - diyport-data:/data
+    # Two networks, so say which is which (Docker Engine 28.1+): the LAN side carries
+    # the MAC, is eth0 (AIPORT_IFACE) and holds the default route.
     networks:
       lan:
         ipv4_address: 192.0.2.230   # <placeholder> -- a real free LAN address
-        mac_address: "${AIPORT_MAC:?set AIPORT_MAC}"
-      diy-inference: {}
+        mac_address: "${AIPORT_MAC}"
+        interface_name: eth0
+        gw_priority: 1
+      diy-inference:
+        interface_name: eth1
 
-  # Second instance: copy the block above and change container_name, AIPORT_MAC,
-  # mac_address and ipv4_address (all unique).
+  # Second instance: copy the block above and change container_name, the MAC (use
+  # another variable, such as AIPORT_MAC_2), AIPORT_DEVICE_ID and ipv4_address.
 
 networks:
   lan:
@@ -53,8 +60,10 @@ networks:
       config:
         - subnet: 192.0.2.0/24    # <-- replace
           gateway: 192.0.2.1      # <-- replace
+  # Shared by name with diy-key's compose.inference.yaml; whichever starts first makes
+  # it. Compose then warns that the other project did not create it, which is expected.
   diy-inference:
-    external: true
+    name: diy-inference
 
 volumes:
   diyport-data:

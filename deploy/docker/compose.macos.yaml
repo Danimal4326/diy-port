@@ -37,8 +37,10 @@ services:
       - diyport-macos-data:/data
 
 networks:
+  # Shared by name with diy-key's compose.inference.yaml; whichever starts first makes
+  # it. Compose then warns that the other project did not create it, which is expected.
   diy-inference:
-    external: true
+    name: diy-inference
 
 volumes:
   diyport-macos-data:

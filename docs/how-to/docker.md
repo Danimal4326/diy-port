@@ -31,9 +31,14 @@ docker compose -f deploy/docker/compose.inference.yaml up -d --build
 
 It creates the `diy-inference` network. The port's `auto` and `shared` detectors discover
 `inference:8090` on that network, `host.docker.internal:8090` from a bridge, `127.0.0.1:8090`
-from host networking, or a Unix socket, then fall back to a local backend. The macvlan and
-bridge stacks join `diy-inference`; the host stack uses the published port. The macvlan stack
-cannot use `127.0.0.1`, so keep the external network or set a remote URL.
+from host networking, or a Unix socket, then fall back to a local backend. The macvlan, bridge
+and macOS stacks join `diy-inference`; the host stack uses the published port. They start with
+or without the inference stack, in either order; Compose warns that the second project did not
+create the network, which is expected. The macvlan stack cannot use `127.0.0.1`, so keep the
+shared network or set a remote URL.
+
+The macvlan stack needs Docker Engine 28.1 or later: it sits on two networks, and the LAN one
+has to be `eth0` and carry its MAC.
 
 | Variable | Meaning |
 | --- | --- |
@@ -176,7 +181,8 @@ in Protect before deleting it.
 ## Status web UI (optional)
 
 The `deploy/docker/compose.yaml` stack includes an optional `webui` service that runs
-`sysinfo_server.py` on `127.0.0.1:8090` by default: CPU per-core, memory,
+`sysinfo_server.py` on `127.0.0.1:8092` by default (`AIPORT_WEBUI_PORT`; the inference service
+publishes 8090 on the same host): CPU per-core, memory,
 GPU/NPU when present, and the Coral's USB link speed. Status has **no auth**
 unless `DIY_WEBUI_PASSWORD` is set. To reach it from the LAN, change its
 `--bind-ip` to `0.0.0.0`. Changes, including saving orchestrator keys, and logs
@@ -197,7 +203,7 @@ set the stack environment and deploy:
 | --- | --- |
 | `AIPORT_CONSOLE_HOST` | The Protect console IP to dial before adoption |
 | `AIPORT_CONSOLE_PORT` | Console port (default `7442`) |
-| `AIPORT_MAC` | Optional fixed MAC; blank derives a Ubiquiti-OUI MAC |
+| `AIPORT_MAC` | Fixed MAC, with colons; required by the macvlan file, else blank derives a Ubiquiti-OUI MAC |
 | `AIPORT_DEVICE_ID` | Device identity (one instance per host; see Networking) |
 | `AIPORT_HOSTNAME` / `AIPORT_NAME` | DHCP hostname / Protect device name |
 | `AIPORT_IFACE` | Pin an interface; blank auto-detects the default-route NIC |
@@ -238,8 +244,8 @@ and with other instances. This is the Docker equivalent of the board's
 Requirements and caveats:
 
 - Docker's macvlan driver has **no DHCP** - assign a static, free
-  `ipv4_address` (and a matching `AIPORT_MAC`/`mac_address`); the file shows the
-  pattern.
+  `ipv4_address`, and set `AIPORT_MAC` with colons (`FC:EC:DA:00:00:01`); the file
+  uses it for the identity and the LAN `mac_address`.
 - The **parent NIC must be wired**; Wi-Fi APs drop the extra MAC.
 - The **host cannot reach the container IP** without an extra macvlan shim
   interface on the host (the console on the LAN can).

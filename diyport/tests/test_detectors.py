@@ -221,6 +221,18 @@ class TestSharedDetector(unittest.TestCase):
     def test_explicit_name(self):
         self.assertIs(detectors.resolve("shared"), SharedDetector)
 
+    def test_falls_back_when_the_service_dies(self):
+        class Local:
+            def detect(self, frame, min_score=None):
+                return [{"objectType": "person", "label": "person", "score": 0.9,
+                         "box": (1.0, 2.0, 3.0, 4.0)}]
+
+        det = SharedDetector()
+        with mock.patch.object(modeld, "detect", side_effect=OSError("down")), \
+                mock.patch.object(det, "_local", return_value=Local()):
+            results = det.detect(np.zeros((4, 4, 3), np.uint8))
+        self.assertEqual(results[0]["objectType"], "person")
+
 
 @unittest.skipIf(detectors is None, f"detectors unavailable ({_IMPORT_ERR})")
 class TestOnnxProviders(unittest.TestCase):

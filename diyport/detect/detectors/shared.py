@@ -6,11 +6,14 @@ The key owns the model and NPU context. This backend sends the frame to its Unix
 socket and maps the returned COCO labels to AI Port's object types. It falls back
 to the normal local backends when the socket is absent.
 """
+import logging
 import os
 
 from .. import modeld
 from . import postprocess
 from .base import Detector
+
+log = logging.getLogger("aiport-detector")
 
 
 class SharedDetector(Detector):
@@ -32,9 +35,25 @@ class SharedDetector(Detector):
             self.input_size = 320
         if self.input_size <= 0:
             self.input_size = 320
+        self._fallback = None
+
+    def _local(self):
+        """Load the normal local backend only after the key's service disappears."""
+        if self._fallback is None:
+            from .. import detectors
+            cls = detectors.resolve("auto", None)
+            if cls is SharedDetector:
+                raise OSError("diy-key detector socket is unavailable; no local backend")
+            self._fallback = cls(None)
+            log.warning("shared detector unavailable; using the local %s backend", cls.NAME)
+        return self._fallback
 
     def detect(self, frame_rgb, min_score=None):
-        found = modeld.detect(frame_rgb)
+        try:
+            found = modeld.detect(frame_rgb)
+        except OSError as e:
+            log.warning("shared detector request failed: %s", e)
+            return self._local().detect(frame_rgb, min_score)
         results = []
         for item in found:
             label = str(item.get("label") or "")

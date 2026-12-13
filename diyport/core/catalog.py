@@ -13,7 +13,7 @@ import math
 import re
 
 OFF_VALUES = {"0", "false", "no", "off"}
-DETECTORS = ("auto", "shared", "rknn", "edgetpu", "openvino", "cpu", "none")
+DETECTORS = ("auto", "shared", "remote", "rknn", "edgetpu", "openvino", "cpu", "none")
 AUTO_FLAGS = ("auto", "1", "0")
 HWDEC = ("auto", "rkmpp", "v4l2m2m", "videotoolbox", "none")
 OV_DEVICES = ("auto", "CPU", "GPU", "NPU")
@@ -53,6 +53,13 @@ MODULES = [
         settings=[
             setting("AIPORT_MODEL_PATH", "Model path", "path",
                     help="Blank uses the backend's default model in models/."),
+            setting("AIPORT_MODELD_URL", "Remote inference URL", "text",
+                    help="Only with detector=remote; auto/shared discover a local daemon."),
+            setting("AIPORT_MODELD_TOKEN", "Remote inference token", "secret",
+                    help="Bearer token for the remote inference URL."),
+            setting("AIPORT_MODELD_INPUT_SIZE", "Shared frame size", "int", 640,
+                    minimum=64, maximum=4096, unit="px",
+                    help="Frame size decoded for a shared or remote detector."),
             setting("AIPORT_DETECT_SIZE", "Input size", "int", 1280, minimum=64,
                     maximum=4096, unit="px"),
             setting("AIPORT_DETECT_FPS", "Analysed frames", "float", "", minimum=0.1,

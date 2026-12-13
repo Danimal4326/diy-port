@@ -20,15 +20,27 @@ def socket_path():
     return (os.environ.get("AIPORT_MODELD_SOCKET") or DEFAULT_SOCKET).strip()
 
 
-def url():
+def remote_url():
     return (os.environ.get("AIPORT_MODELD_URL") or "").strip()
 
 
-def available(path=None, timeout=0.3):
-    remote = url()
-    if remote:
-        return http_healthy(remote, timeout)
-    path = path or socket_path()
+def remote_token():
+    return (os.environ.get("AIPORT_MODELD_TOKEN") or "").strip()
+
+
+def http_healthy(remote, timeout=1.5):
+    if not remote:
+        return False
+    try:
+        with urlrequest.urlopen(remote.rstrip("/") + "/health", timeout=timeout) as resp:
+            if not 200 <= resp.status < 300:
+                return False
+            return bool(json.loads(resp.read()).get("ok"))
+    except (OSError, ValueError, error.HTTPError):
+        return False
+
+
+def _socket_healthy(path, timeout=0.3):
     if not path or not os.path.exists(path):
         return False
     try:
@@ -40,14 +52,24 @@ def available(path=None, timeout=0.3):
         return False
 
 
-def http_healthy(remote, timeout=1.5):
-    if not remote:
-        return False
-    try:
-        with urlrequest.urlopen(remote.rstrip("/") + "/health", timeout=timeout) as resp:
-            return 200 <= resp.status < 300
-    except (OSError, error.HTTPError, ValueError):
-        return False
+def discover():
+    """Find an existing local daemon. Returns (kind, value) or None."""
+    for candidate in ("http://127.0.0.1:8090", "http://host.docker.internal:8090",
+                      "http://inference:8090"):
+        if http_healthy(candidate):
+            return "url", candidate
+    path = socket_path()
+    if _socket_healthy(path):
+        return "socket", path
+    return None
+
+
+def available(path=None, timeout=0.3):
+    return discover() is not None
+
+
+def remote_available(timeout=1.5):
+    return http_healthy(remote_url(), timeout)
 
 
 def http_request(remote, image_rgb, *, token=None, timeout=30.0):
@@ -59,7 +81,7 @@ def http_request(remote, image_rgb, *, token=None, timeout=30.0):
         "X-Frame-Height": str(height),
         "X-Frame-Format": "rgb24",
     }
-    token = token if token is not None else os.environ.get("AIPORT_MODELD_TOKEN", "")
+    token = token if token is not None else remote_token()
     if token:
         headers["Authorization"] = "Bearer " + token
     req = urlrequest.Request(remote.rstrip("/") + "/infer", data=image.tobytes(),
@@ -85,12 +107,7 @@ def _recv_exact(conn, size):
     return b"".join(chunks)
 
 
-def detect(image_rgb, *, path=None, timeout=10.0):
-    """Return [{"label", "score", "box": [x1,y1,x2,y2]}] from the key's detector."""
-    remote = url()
-    if remote:
-        return http_request(remote, image_rgb, timeout=timeout)
-    path = path or socket_path()
+def _socket_request(path, image_rgb, timeout=10.0):
     image = np.ascontiguousarray(image_rgb, dtype=np.uint8)
     height, width = image.shape[:2]
     header = json.dumps({"width": width, "height": height, "format": "rgb24"}).encode()
@@ -103,3 +120,22 @@ def detect(image_rgb, *, path=None, timeout=10.0):
     if "error" in body:
         raise OSError(body["error"])
     return body.get("detections") or []
+
+
+def detect(image_rgb, *, path=None, timeout=10.0):
+    """Use an auto-discovered local daemon; raises when none is available."""
+    found = discover()
+    if not found:
+        raise OSError("no local inference daemon found")
+    kind, value = found
+    if kind == "url":
+        return http_request(value, image_rgb, timeout=timeout)
+    return _socket_request(value, image_rgb, timeout)
+
+
+def detect_remote(image_rgb, *, timeout=30.0):
+    """Use only the explicitly configured remote daemon."""
+    remote = remote_url()
+    if not remote:
+        raise OSError("AIPORT_MODELD_URL is empty")
+    return http_request(remote, image_rgb, timeout=timeout)

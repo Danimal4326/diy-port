@@ -100,10 +100,10 @@ The component and data-path detail is in
 | Apple-silicon Mac | M-series | Verified | Bare metal only; Core ML on the Neural Engine |
 | Generic Linux CPU host | ONNX Runtime | Untested | `--accel cpu`; fine for one or two cameras |
 
-The detector is pluggable through `[hardware] detector`: `shared`, `rknn`,
-`edgetpu`, `openvino`, `cpu` or `auto`. `auto` prefers a live local diy-key
-detector socket, then the first backend whose runtime, hardware and model are
-present.
+The detector is pluggable through `[hardware] detector`: `shared`, `remote`,
+`rknn`, `edgetpu`, `openvino`, `cpu` or `auto`. `auto` discovers a local
+diy-key inference daemon, then the first local backend. `remote` uses
+`AIPORT_MODELD_URL` only.
 
 ## Features
 

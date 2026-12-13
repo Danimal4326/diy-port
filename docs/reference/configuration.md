@@ -15,7 +15,7 @@ variables override both for containers.
 | `[identity] device_id` | generated | Persistent UUID; one per instance |
 | `[network] iface` / `mode` / `ip` | auto / dhcp / - | Bind interface and addressing |
 | `[console] host` / `port` | - / 7442 | Console to dial before adoption |
-| `[hardware] detector` | auto | `auto`, `shared`, `rknn`, `edgetpu`, `openvino`, `cpu` or `none` |
+| `[hardware] detector` | auto | `auto`, `shared`, `remote`, `rknn`, `edgetpu`, `openvino`, `cpu` or `none` |
 | `[hardware] detector_model` | per backend | Model path; blank uses `models/` |
 
 ## Common overrides
@@ -27,11 +27,13 @@ Detection: `AIPORT_DETECTOR`, `AIPORT_MODEL_PATH`, `AIPORT_MODELD_SOCKET`,
 `AIPORT_DETECT_FPS`, `AIPORT_MOTION_GATE`, `AIPORT_REGIONS`,
 `AIPORT_TRACKER`, `AIPORT_LENS_FILTER`, `AIPORT_SNAPSHOT_URL_GUARD`.
 
-The `shared` backend uses the detector served by a local diy-key daemon on
-`/run/diy-modeld.sock` (`AIPORT_MODELD_SOCKET`). `auto` prefers it when the socket is
-live, then falls back to the local accelerators. `AIPORT_MODELD_INPUT_SIZE` is the frame
-size ffmpeg decodes for the shared service; it defaults to 320 and the key does its own
-letterboxing.
+The `shared` backend discovers a local diy-key daemon on `127.0.0.1:8090`,
+`host.docker.internal:8090`, `inference:8090` or `/run/diy-modeld.sock`. `auto`
+prefers it when one is healthy, then falls back to the local accelerators. The
+`remote` backend uses only `AIPORT_MODELD_URL`; set `AIPORT_MODELD_TOKEN` when
+the daemon requires a token. `AIPORT_MODELD_INPUT_SIZE` is the frame size ffmpeg
+decodes for a shared or remote detector; it defaults to 640 and the daemon does
+its own letterboxing.
 
 Enrichment: `AIPORT_VEHICLE_ATTRS`, `AIPORT_LPR`, `AIPORT_FACE`,
 `AIPORT_FACES_DIR`, `AIPORT_FACES_SEEN_DIR`.

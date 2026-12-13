@@ -24,22 +24,23 @@ yourself.
 ## Shared inference
 
 The key's Docker stack publishes an inference daemon on host port `8090`. The
-port's `auto` detector uses it when `AIPORT_MODELD_URL` answers, then falls back
-to a local backend. The host stack defaults to `http://127.0.0.1:8090`; the
-bridge and macOS stacks default to `http://host.docker.internal:8090`. The
-macvlan stack has no default because `127.0.0.1` is the container itself; set
-`AIPORT_MODELD_URL` to the host's LAN address.
+port's `auto` and `shared` detectors discover a local daemon, then fall back to a
+local backend. The host stack checks `127.0.0.1:8090`; the bridge and macOS
+stacks check `host.docker.internal:8090`; both also check a Unix socket when one
+exists. The macvlan stack cannot see the host's loopback, so set
+`AIPORT_DETECTOR=remote` and `AIPORT_MODELD_URL` to the host's LAN address.
 
 | Variable | Meaning |
 | --- | --- |
-| `AIPORT_DETECTOR` | `auto` (default), `shared`, or a local backend |
-| `AIPORT_MODELD_URL` | Inference daemon URL, local or remote |
-| `AIPORT_MODELD_TOKEN` | Bearer token when the daemon requires one |
+| `AIPORT_DETECTOR` | `auto` (default), `shared`, `remote`, or a local backend |
+| `AIPORT_MODELD_URL` | Remote daemon URL, used only by `remote` |
+| `AIPORT_MODELD_TOKEN` | Bearer token for the remote daemon |
 | `AIPORT_MODELD_INPUT_SIZE` | Frame size decoded for the shared detector (default 640) |
 
-To use a different inference container or a remote daemon, set
-`AIPORT_MODELD_URL` and, if needed, `AIPORT_MODELD_TOKEN`. The port does not
-need the key image or a local model when `shared` is healthy.
+To use a different inference container or a remote daemon, select
+`AIPORT_DETECTOR=remote` and set `AIPORT_MODELD_URL`, with
+`AIPORT_MODELD_TOKEN` when needed. The port does not need the key image or a
+local model when `remote` or a discovered `shared` daemon is healthy.
 
 There are two deployment shapes, for two different console locations:
 

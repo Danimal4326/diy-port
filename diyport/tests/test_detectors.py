@@ -26,6 +26,7 @@ try:
     from diyport.detect.detectors import openvino as ovdet
     from diyport.detect.detectors.edgetpu import EdgeTpuDetector
     from diyport.detect.detectors.shared import SharedDetector
+    from diyport.detect.detectors.shared import RemoteDetector
     _IMPORT_ERR = None
 except Exception as exc:  # numpy missing, etc.
     detectors = None
@@ -206,7 +207,8 @@ class TestResolve(unittest.TestCase):
 @unittest.skipIf(detectors is None, f"detectors unavailable ({_IMPORT_ERR})")
 class TestSharedDetector(unittest.TestCase):
     def test_uses_http_url_when_configured(self):
-        with mock.patch.object(modeld, "url", return_value="http://inference:8090"), \
+        with mock.patch.object(modeld, "discover",
+                               return_value=("url", "http://inference:8090")), \
                 mock.patch.object(modeld, "http_request",
                                   return_value=[{"label": "person", "score": 0.9,
                                                  "box": [1, 2, 3, 4]}]) as post:
@@ -229,6 +231,15 @@ class TestSharedDetector(unittest.TestCase):
 
     def test_explicit_name(self):
         self.assertIs(detectors.resolve("shared"), SharedDetector)
+        self.assertIs(detectors.resolve("remote"), RemoteDetector)
+
+    def test_remote_uses_the_configured_url_only(self):
+        with mock.patch.object(modeld, "detect_remote",
+                               return_value=[{"label": "person", "score": 0.9,
+                                              "box": [1, 2, 3, 4]}]) as post:
+            results = RemoteDetector().detect(np.zeros((4, 4, 3), np.uint8))
+        self.assertEqual(results[0]["objectType"], "person")
+        post.assert_called_once()
 
     def test_falls_back_when_the_service_dies(self):
         class Local:

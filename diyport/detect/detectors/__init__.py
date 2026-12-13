@@ -46,8 +46,17 @@ def resolve(name="auto", model_path=None):
         if name not in BACKENDS:
             raise ValueError(f"unknown detector {name!r}; choose from auto, {', '.join(BACKENDS)}")
         return BACKENDS[name]
+    return _first_available(AUTO_ORDER, model_path)
+
+
+def resolve_local(model_path=None):
+    """The best backend that runs here, never a daemon: what stands in while one is away."""
+    return _first_available([n for n in AUTO_ORDER if n != SharedDetector.NAME], model_path)
+
+
+def _first_available(names, model_path):
     reasons = []
-    for candidate in AUTO_ORDER:
+    for candidate in names:
         ok, why = BACKENDS[candidate].available(model_path)
         if ok:
             return BACKENDS[candidate]
@@ -59,4 +68,8 @@ def create(name="auto", model_path=None):
     """Instantiate the chosen backend (loads the model onto its hardware)."""
     cls = resolve(name, model_path)
     log.info("using detector backend %r", cls.NAME)
-    return cls(model_path or None)
+    detector = cls(model_path or None)
+    if (name or "auto").strip().lower() == "auto" and not model_path and cls is not SharedDetector:
+        # A daemon may start later; watch for it and leave this backend to it then.
+        return SharedDetector(local=detector)
+    return detector

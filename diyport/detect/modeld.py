@@ -10,11 +10,23 @@ import os
 import socket
 import struct
 import time
+from http.client import HTTPException
 from urllib import error, request as urlrequest
 
 import numpy as np
 
 DEFAULT_SOCKET = "/run/diy-modeld.sock"
+
+
+class _NoRedirect(urlrequest.HTTPRedirectHandler):
+    """urllib follows a redirect with the token attached; keep it at the set address."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _open(req, timeout):
+    return urlrequest.build_opener(_NoRedirect).open(req, timeout=timeout)
 
 
 def socket_path():
@@ -33,12 +45,11 @@ def http_healthy(remote, timeout=1.5):
     if not remote:
         return False
     try:
-        with urlrequest.urlopen(remote.rstrip("/") + "/health", timeout=timeout) as resp:
-            if not 200 <= resp.status < 300:
-                return False
-            return bool(json.loads(resp.read()).get("ok"))
-    except (OSError, ValueError, error.HTTPError):
-        return False
+        with _open(remote.rstrip("/") + "/health", timeout) as resp:
+            body = json.loads(resp.read())
+    except (OSError, ValueError, HTTPException):
+        return False  # nothing there, or something that isn't this service
+    return isinstance(body, dict) and bool(body.get("ok"))
 
 
 def _socket_healthy(path, timeout=0.3):
@@ -99,10 +110,14 @@ def http_request(remote, image_rgb, *, token=None, timeout=30.0):
     req = urlrequest.Request(remote.rstrip("/") + "/infer", data=image.tobytes(),
                              headers=headers, method="POST")
     try:
-        with urlrequest.urlopen(req, timeout=timeout) as resp:
+        with _open(req, timeout) as resp:
             body = json.loads(resp.read())
     except error.HTTPError as e:
         raise OSError(e.read().decode("utf-8", "replace") or str(e)) from e
+    except (ValueError, HTTPException) as e:
+        raise OSError(f"modeld: unusable answer ({e})") from e
+    if not isinstance(body, dict):
+        raise OSError("modeld: unexpected answer")
     if "error" in body:
         raise OSError(body["error"])
     return body.get("detections") or []
@@ -134,20 +149,12 @@ def _socket_request(path, image_rgb, timeout=10.0):
     return body.get("detections") or []
 
 
-def detect(image_rgb, *, path=None, timeout=10.0):
-    """Use an auto-discovered local daemon; raises when none is available."""
-    found = discover(wait=0)
-    if not found:
-        raise OSError("no local inference daemon found")
-    kind, value = found
+def send(daemon, image_rgb):
+    """Detections from `daemon`, a pair as discover() returns it. Raises OSError."""
+    kind, value = daemon
     if kind == "url":
-        return http_request(value, image_rgb, timeout=timeout)
-    return _socket_request(value, image_rgb, timeout)
-
-
-def detect_remote(image_rgb, *, timeout=30.0):
-    """Use only the explicitly configured remote daemon."""
-    remote = remote_url()
-    if not remote:
-        raise OSError("AIPORT_MODELD_URL is empty")
-    return http_request(remote, image_rgb, timeout=timeout)
+        return http_request(value, image_rgb)
+    try:
+        return _socket_request(value, image_rgb)
+    except (ValueError, struct.error) as e:
+        raise OSError(f"modeld: unusable answer ({e})") from e

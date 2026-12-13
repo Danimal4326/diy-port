@@ -212,7 +212,7 @@ class TestSharedDetector(unittest.TestCase):
                 mock.patch.object(modeld, "http_request",
                                   return_value=[{"label": "person", "score": 0.9,
                                                  "box": [1, 2, 3, 4]}]) as post:
-            got = modeld.detect(np.zeros((4, 4, 3), np.uint8))
+            got = modeld.send(modeld.discover(), np.zeros((4, 4, 3), np.uint8))
         self.assertEqual(got[0]["label"], "person")
         post.assert_called_once()
 
@@ -222,8 +222,8 @@ class TestSharedDetector(unittest.TestCase):
             {"label": "person", "score": 0.9, "box": [5, 6, 7, 8]},
             {"label": "toaster", "score": 0.7, "box": [0, 0, 1, 1]},
         ]
-        with mock.patch.object(SharedDetector, "available", return_value=(True, "")), \
-                mock.patch.object(modeld, "detect", return_value=found):
+        with mock.patch.object(modeld, "discover", return_value=("url", "http://d")), \
+                mock.patch.object(modeld, "send", return_value=found):
             det = SharedDetector()
             results = det.detect(np.zeros((10, 20, 3), np.uint8), min_score=0.85)
         self.assertEqual([r["objectType"] for r in results], ["person"])
@@ -234,9 +234,10 @@ class TestSharedDetector(unittest.TestCase):
         self.assertIs(detectors.resolve("remote"), RemoteDetector)
 
     def test_remote_uses_the_configured_url_only(self):
-        with mock.patch.object(modeld, "detect_remote",
-                               return_value=[{"label": "person", "score": 0.9,
-                                              "box": [1, 2, 3, 4]}]) as post:
+        with mock.patch.object(modeld, "remote_url", return_value="http://r"), \
+                mock.patch.object(modeld, "send",
+                                  return_value=[{"label": "person", "score": 0.9,
+                                                 "box": [1, 2, 3, 4]}]) as post:
             results = RemoteDetector().detect(np.zeros((4, 4, 3), np.uint8))
         self.assertEqual(results[0]["objectType"], "person")
         post.assert_called_once()
@@ -253,17 +254,54 @@ class TestSharedDetector(unittest.TestCase):
             self.assertFalse(SharedDetector.available()[0])
             self.assertTrue(RemoteDetector.available()[0])
 
-    def test_falls_back_when_the_service_dies(self):
+    def _local(self):
         class Local:
-            def detect(self, frame, min_score=None):
-                return [{"objectType": "person", "label": "person", "score": 0.9,
-                         "box": (1.0, 2.0, 3.0, 4.0)}]
+            NAME, input_size = "cpu", 640
 
+            def detect(self, frame, min_score=None):
+                return [{"objectType": "person", "label": "local"}]
+
+        return Local()
+
+    def _daemon(self, **send):
+        found = mock.patch.object(modeld, "discover", return_value=("url", "http://d"))
+        sent = mock.patch.object(modeld, "send", **send)
+        self.addCleanup(found.stop)
+        self.addCleanup(sent.stop)
+        return found.start(), sent.start()
+
+    def test_a_daemon_that_refuses_frames_leaves_the_local_backend(self):
+        _, send = self._daemon(side_effect=OSError("unauthorized"))
+        with mock.patch.object(detectors, "resolve_local",
+                               return_value=lambda path: self._local()) as load:
+            det = SharedDetector()
+            for _ in range(3):
+                det._next_look = 0
+                self.assertEqual(det.detect(np.zeros((4, 4, 3), np.uint8))[0]["label"], "local")
+        self.assertEqual(load.call_count, 1)
+
+    def test_the_local_stand_in_is_never_a_daemon(self):
+        with mock.patch.object(SharedDetector, "available", return_value=(True, "")), \
+                mock.patch.object(detectors.BACKENDS["cpu"], "available",
+                                  return_value=(True, "")):
+            self.assertNotIn(detectors.resolve_local().NAME, ("shared", "remote"))
+
+    def test_looks_for_the_daemon_once_not_every_frame(self):
+        discover, _ = self._daemon(return_value=[])
         det = SharedDetector()
-        with mock.patch.object(modeld, "detect", side_effect=OSError("down")), \
-                mock.patch.object(det, "_local", return_value=Local()):
-            results = det.detect(np.zeros((4, 4, 3), np.uint8))
-        self.assertEqual(results[0]["objectType"], "person")
+        for _ in range(3):
+            det.detect(np.zeros((4, 4, 3), np.uint8))
+        self.assertEqual(discover.call_count, 1)
+
+    def test_moves_to_a_daemon_that_starts_later(self):
+        _, send = self._daemon(return_value=[])
+        det = SharedDetector(local=self._local())
+        self.assertEqual(det.detect(np.zeros((4, 4, 3), np.uint8))[0]["label"], "local")
+        send.assert_not_called()
+        det._next_look = 0
+        self.assertEqual(det.detect(np.zeros((4, 4, 3), np.uint8)), [])
+        self.assertIsNone(det._fallback)
+        self.assertEqual(det.input_size, 640)
 
 
 @unittest.skipIf(detectors is None, f"detectors unavailable ({_IMPORT_ERR})")

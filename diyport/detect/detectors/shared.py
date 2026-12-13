@@ -8,12 +8,17 @@ to the normal local backends when the socket is absent.
 """
 import logging
 import os
+import threading
+import time
 
 from .. import modeld
 from . import postprocess
 from .base import Detector
 
 log = logging.getLogger("aiport-detector")
+
+# Seconds between looks for a daemon that is away or has not appeared yet.
+RETRY_S = 30.0
 
 
 def _map_results(found, min_score=None):
@@ -43,35 +48,60 @@ class SharedDetector(Detector):
             return True, ""
         return False, "no local diy-key inference daemon found"
 
-    def __init__(self, model_path=None):
+    def __init__(self, model_path=None, local=None):
+        """`local` is a loaded backend to run until a daemon appears."""
         super().__init__(model_path)
         # The service does its own letterboxing; this size only tells ffmpeg what to decode.
+        # It stays fixed: the local backends stretch any frame to their own input.
         try:
             self.input_size = int(os.environ.get("AIPORT_MODELD_INPUT_SIZE", "320"))
         except ValueError:
             self.input_size = 320
         if self.input_size <= 0:
             self.input_size = 320
-        self._fallback = None
+        if local is not None:
+            self.input_size = local.input_size
+        self._fallback = local
+        self._daemon = None
+        self._next_look = time.monotonic() + RETRY_S if local is not None else 0.0
+        self._switch = threading.Lock()
+
+    def _find(self):
+        return modeld.discover(wait=0)
 
     def _local(self):
-        """Load the normal local backend only after the daemon disappears."""
-        if self._fallback is None:
-            from .. import detectors
-            cls = detectors.resolve("auto", None)
-            if cls is SharedDetector or cls is RemoteDetector:
-                raise OSError("inference daemon is unavailable; no local backend")
-            self._fallback = cls(None)
-            log.warning("shared detector unavailable; using the local %s backend", cls.NAME)
-        return self._fallback
+        """The local backend, loaded only while the daemon is away."""
+        with self._switch:
+            if self._fallback is None:
+                from .. import detectors
+                try:
+                    self._fallback = detectors.resolve_local()(None)
+                except RuntimeError as e:
+                    raise OSError(f"inference daemon is unavailable; {e}") from e
+                log.warning("no usable diy-key daemon; using the local %s backend",
+                            self._fallback.NAME)
+            return self._fallback
 
     def detect(self, frame_rgb, min_score=None):
-        try:
-            found = modeld.detect(frame_rgb)
-        except OSError as e:
-            log.warning("shared detector request failed: %s", e)
-            return self._local().detect(frame_rgb, min_score)
-        return _map_results(found, min_score)
+        daemon = self._daemon
+        if daemon is None and time.monotonic() >= self._next_look:
+            self._next_look = time.monotonic() + RETRY_S
+            daemon = self._daemon = self._find()
+        if daemon:
+            try:
+                found = modeld.send(daemon, frame_rgb)
+            except OSError as e:
+                log.warning("detector daemon at %s failed: %s", daemon[1], e)
+                self._daemon = None
+                self._next_look = time.monotonic() + RETRY_S
+            else:
+                if self._fallback is not None:
+                    # Only once it has answered a frame: a healthy daemon can refuse them.
+                    with self._switch:
+                        self._fallback = None
+                    log.info("detector now at %s", daemon[1])
+                return _map_results(found, min_score)
+        return self._local().detect(frame_rgb, min_score)
 
 
 class RemoteDetector(SharedDetector):
@@ -83,10 +113,6 @@ class RemoteDetector(SharedDetector):
             return True, ""
         return False, f"remote inference daemon is not healthy at {modeld.remote_url() or '(unset)'}"
 
-    def detect(self, frame_rgb, min_score=None):
-        try:
-            found = modeld.detect_remote(frame_rgb)
-        except OSError as e:
-            log.warning("remote detector request failed: %s", e)
-            return self._local().detect(frame_rgb, min_score)
-        return _map_results(found, min_score)
+    def _find(self):
+        url = modeld.remote_url()
+        return ("url", url) if url else None

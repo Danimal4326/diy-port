@@ -58,6 +58,9 @@ RKNN_SHA256=""
 WEBUI_PORT="8090"
 WEBUI_BIND="127.0.0.1"
 ACCEL="auto"
+INFERENCE="local"
+INFERENCE_MODEL=""
+INFERENCE_PORT="8092"
 
 log()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33mWARN:\033[0m %s\n' "$*" >&2; }
@@ -85,6 +88,8 @@ Usage: sudo deploy/linux/install.sh --console <UNVR-IP> [options]
   --rknn-sha256 HEX       verify a downloaded/supplied .rknn
   --webui-port N          web UI listen port (default: 8090)
   --webui-bind ADDR       web UI bind address (default: 127.0.0.1; use 0.0.0.0 for LAN)
+  --inference MODE        local (default), auto, or remote=http://host:8090
+  --inference-model PATH  detector model passed to a new diy-inference install
   --no-npu                same as --accel none: no detector runtime or model
   -h, --help
 EOF
@@ -101,6 +106,8 @@ while [ $# -gt 0 ]; do
         --rknn-sha256)  RKNN_SHA256="${2:?}"; shift 2 ;;
         --webui-port)   WEBUI_PORT="${2:?}"; shift 2 ;;
         --webui-bind)   WEBUI_BIND="${2:?}"; shift 2 ;;
+        --inference)    INFERENCE="${2:?}"; shift 2 ;;
+        --inference-model) INFERENCE_MODEL="${2:?}"; shift 2 ;;
         --accel)        ACCEL="${2:?}"; shift 2 ;;
         --no-npu)       ACCEL="none"; shift ;;
         -h|--help)      usage; exit 0 ;;
@@ -169,6 +176,13 @@ if [ "$ACCEL" = "openvino" ]; then
     [ "$ARCH" = "x86_64" ] || die "--accel openvino needs an x86_64 Intel host, got $ARCH; use --accel cpu"
     intel_accel_present drm || intel_accel_present accel \
         || warn "no Intel GPU (/dev/dri) or NPU (/dev/accel) found; OpenVINO will run on the CPU"
+fi
+case "$INFERENCE" in
+    local|auto|remote=*) ;;
+    *) die "invalid --inference '$INFERENCE' (local|auto|remote=http://host:8090)" ;;
+esac
+if [ "$INFERENCE" = "auto" ] && [ -z "$INFERENCE_MODEL" ]; then
+    warn "--inference auto can reuse an existing daemon, but needs --inference-model to install one"
 fi
 
 log "installing system packages"
@@ -373,6 +387,54 @@ if [ "$ACCEL" = "rknn" ]; then
     rm -f "$tmp"
 fi
 
+inference_health() {
+    python3 - "$1" <<'PY'
+import json, sys, urllib.request
+try:
+    body = json.load(urllib.request.urlopen(sys.argv[1].rstrip("/") + "/health", timeout=1))
+except Exception:
+    raise SystemExit(1)
+ok = body.get("ok") is True and body.get("service") in (None, "diy-inference")
+api = body.get("api")
+raise SystemExit(0 if ok and (api is None or (type(api) is int and api == 1)) else 1)
+PY
+}
+
+inference_installer() {
+    for p in \
+        "${DIY_INFERENCE_INSTALLER:-}" \
+        /opt/diy-inference/deploy/linux/install.sh \
+        "$REPO_ROOT/../../diy-inference/diy-inference-git/deploy/linux/install.sh" \
+        "$REPO_ROOT/../../diy-inference/deploy/linux/install.sh"; do
+        [ -n "$p" ] && [ -f "$p" ] && { printf '%s\n' "$p"; return 0; }
+    done
+    return 1
+}
+
+write_inference_env() {
+    local env_file="$1" mode="$2" url="${3:-}" token="${4:-}" tmp
+    tmp="$(dirname -- "$env_file")/.diyport.env.$$"
+    (umask 077; : > "$tmp")
+    if [ -f "$env_file" ]; then
+        grep -v -e '^AIPORT_DETECTOR=' -e '^AIPORT_MODELD_URL=' -e '^AIPORT_MODELD_TOKEN=' \
+            "$env_file" > "$tmp" || true
+    else
+        : > "$tmp"
+    fi
+    printf 'AIPORT_DETECTOR=%s\n' "$mode" >> "$tmp"
+    if [ -n "$url" ]; then
+        printf 'AIPORT_MODELD_URL=%s\n' "$url" >> "$tmp"
+    fi
+    if [ -n "$token" ]; then
+        printf 'AIPORT_MODELD_TOKEN=%s\n' "$token" >> "$tmp"
+    fi
+    if ! grep -q '^AIPORT_MODELD_INPUT_SIZE=' "$tmp"; then
+        printf 'AIPORT_MODELD_INPUT_SIZE=640\n' >> "$tmp"
+    fi
+    chmod 600 "$tmp"
+    mv "$tmp" "$env_file"
+}
+
 set_ini() {  # set_ini <section> <key> <value> <file>; adds the key/section if missing
     local section="$1" key="$2" value="$3" file="$4" tmp
     tmp="$(mktemp)"
@@ -429,6 +491,72 @@ else
     fi
     "$PY" "$DIYPORT_DIR/instance_manager.py" "${im_args[@]}"
 fi
+
+ENV_FILE="$DIYPORT_DIR/instances/$NAME/diyport.env"
+INFERENCE_TOKEN=""
+if [ -f "$ENV_FILE" ]; then
+    INFERENCE_TOKEN=$(sed -n 's/^AIPORT_MODELD_TOKEN=//p' "$ENV_FILE" | tail -1)
+fi
+for token_file in /etc/diy-inference/token /var/lib/diy-inference/token \
+                  "${XDG_STATE_HOME:-$HOME/.local/state}/diy-inference/token"; do
+    if [ -z "$INFERENCE_TOKEN" ] && [ -s "$token_file" ]; then
+        INFERENCE_TOKEN="$(cat "$token_file")"
+    fi
+done
+case "$INFERENCE" in
+    local)
+        write_inference_env "$ENV_FILE" "$ACCEL"
+        ;;
+    remote=*)
+        remote_url="${INFERENCE#remote=}"
+        [ -n "$remote_url" ] || die "--inference remote= needs a URL"
+        inference_health "$remote_url" || die "remote inference is not healthy: $remote_url"
+        write_inference_env "$ENV_FILE" remote "$remote_url" "${AIPORT_MODELD_TOKEN:-$INFERENCE_TOKEN}"
+        ;;
+    auto)
+        installed=0
+        remote_found=0
+        if [ -n "$INFERENCE_TOKEN" ]; then
+            for url in "http://127.0.0.1:$INFERENCE_PORT" "http://127.0.0.1:8091" "http://127.0.0.1:8090"; do
+                if inference_health "$url"; then
+                    write_inference_env "$ENV_FILE" remote "$url" "$INFERENCE_TOKEN"
+                    remote_found=1
+                    break
+                fi
+            done
+        fi
+        if [ "$remote_found" -eq 1 ]; then
+            :
+        elif inference_health "http://127.0.0.1:$INFERENCE_PORT" || \
+             inference_health "http://127.0.0.1:8091" || \
+             inference_health "http://127.0.0.1:8090" || \
+             inference_health "http://host.docker.internal:8090" || \
+             inference_health "http://inference:8090" || \
+             inference_health "http://diy-inference:8090"; then
+            write_inference_env "$ENV_FILE" auto
+            remote_found=1
+        elif [ -n "$INFERENCE_MODEL" ] && installer="$(inference_installer)"; then
+            log "installing diy-inference from $installer"
+            if sh "$installer" --model "$INFERENCE_MODEL" --port "$INFERENCE_PORT" ${ACCEL:+--device "$ACCEL"}; then
+                installed=1
+                for token_file in /etc/diy-inference/token /var/lib/diy-inference/token \
+                                  "${XDG_STATE_HOME:-$HOME/.local/state}/diy-inference/token"; do
+                    if [ -s "$token_file" ]; then INFERENCE_TOKEN="$(cat "$token_file")"; break; fi
+                done
+                if [ -n "$INFERENCE_TOKEN" ] && inference_health "http://127.0.0.1:$INFERENCE_PORT"; then
+                    write_inference_env "$ENV_FILE" remote "http://127.0.0.1:$INFERENCE_PORT" "$INFERENCE_TOKEN"
+                elif inference_health "http://127.0.0.1:$INFERENCE_PORT"; then
+                    write_inference_env "$ENV_FILE" remote "http://127.0.0.1:$INFERENCE_PORT"
+                fi
+            fi
+        fi
+        if [ "$remote_found" -eq 0 ]; then
+            warn "no shared inference daemon installed; keeping the local detector"
+            write_inference_env "$ENV_FILE" "$ACCEL"
+        fi
+        ;;
+esac
+systemctl restart "aiport-instance-${NAME}.service"
 
 # dhclient exits 0 on timeout, so poll for a real IP instead of trusting
 # systemctl "active"; a restart recreates the macvlan before the lease appears.

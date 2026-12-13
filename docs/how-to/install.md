@@ -9,6 +9,14 @@ network first.
 sudo deploy/linux/install.sh --console <console-ip> [--parent-iface <iface>]
 ```
 
+`--inference local` keeps the detector in diy-port. `--inference auto` reuses a
+healthy shared daemon or installs diy-inference from
+`DIY_INFERENCE_INSTALLER` (or the sibling checkout) when `--inference-model`
+is supplied. `--inference remote=http://host:8090` uses an existing daemon and
+`AIPORT_MODELD_TOKEN` when set. The installer writes only the detector keys to
+the instance's `diyport.env` and restarts it. When it installs the daemon, it
+uses port 8092 because the diy-port web UI owns 8090.
+
 - Run from the checkout root as root. `--parent-iface` defaults to the
   default-route interface.
 - `--accel auto|rknn|edgetpu|openvino|cpu|none` selects the detector backend.

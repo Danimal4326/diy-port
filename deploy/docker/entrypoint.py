@@ -12,6 +12,7 @@ interface-derived MAC run_all.py would otherwise use is not stable).
 Environment (each optional; applied to /data/aiport.cfg on every start):
   AIPORT_CONSOLE    console host[:port] -> [console] host / port
   AIPORT_HOSTNAME   -> [identity] hostname
+  AIPORT_MAC        protocol MAC; overrides /data/identity.json
   AIPORT_DETECTOR   detector backend (read directly by avclient.py)
   AIPORT_DEBUG      "1"/"true" -> --debug
 """
@@ -26,6 +27,13 @@ DATA = os.environ.get("AIPORT_DATA", "/data")
 CFG = os.path.join(DATA, "aiport.cfg")
 IDENTITY = os.path.join(DATA, "identity.json")
 UBNT_OUI = "FCECDA"
+
+
+def normalize_mac(value):
+    raw = value.replace(":", "").replace("-", "").strip().upper()
+    if len(raw) != 12 or any(c not in "0123456789ABCDEF" for c in raw):
+        raise ValueError(f"AIPORT_MAC must be 12 hex characters, got {value!r}")
+    return raw
 
 
 def set_ini(path, section, key, value):
@@ -56,15 +64,25 @@ def set_ini(path, section, key, value):
 
 
 def load_identity():
+    wanted = os.environ.get("AIPORT_MAC", "").strip()
+    if wanted:
+        wanted = normalize_mac(wanted)
     try:
         with open(IDENTITY) as f:
             ident = json.load(f)
         if ident.get("device_id") and ident.get("mac"):
+            if wanted and ident["mac"].upper() != wanted:
+                ident["mac"] = wanted
+                with open(IDENTITY + ".tmp", "w") as f:
+                    json.dump(ident, f)
+                os.replace(IDENTITY + ".tmp", IDENTITY)
+                print(f"updated identity MAC to {wanted}", flush=True)
             return ident
     except (OSError, json.JSONDecodeError):
         pass
     ident = {"device_id": str(uuid.uuid4()),
-             "mac": UBNT_OUI + "".join(f"{random.randrange(256):02X}" for _ in range(3))}
+             "mac": wanted or (UBNT_OUI + "".join(f"{random.randrange(256):02X}"
+                                                   for _ in range(3)))}
     with open(IDENTITY + ".tmp", "w") as f:
         json.dump(ident, f)
     os.replace(IDENTITY + ".tmp", IDENTITY)

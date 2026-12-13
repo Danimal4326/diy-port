@@ -119,7 +119,7 @@ ENV AIPORT_DETECTOR=${ACCEL}
 # GPU compile (detectors/openvino.py; other backends ignore it).
 ENV AIPORT_OV_CACHE_DIR=/data/openvino_cache
 VOLUME /data
-EXPOSE 10001/udp 443/tcp 8090/tcp
+EXPOSE 10001/udp 443/tcp 8092/tcp
 
 # Stays root (binds :443/:10001). SIGINT so run_all.py reaps its four children.
 STOPSIGNAL SIGINT

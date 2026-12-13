@@ -69,6 +69,9 @@ class SharedDetector(Detector):
     def _find(self):
         return modeld.discover(wait=0)
 
+    def _send(self, daemon, frame_rgb):
+        return modeld.send(daemon, frame_rgb, token="")
+
     def _local(self):
         """The local backend, loaded only while the daemon is away."""
         with self._switch:
@@ -89,8 +92,9 @@ class SharedDetector(Detector):
             daemon = self._daemon = self._find()
         if daemon:
             try:
-                found = modeld.send(daemon, frame_rgb)
-            except OSError as e:
+                found = self._send(daemon, frame_rgb)
+                results = _map_results(found, min_score)
+            except (OSError, ValueError, TypeError, AttributeError) as e:
                 log.warning("detector daemon at %s failed: %s", daemon[1], e)
                 self._daemon = None
                 self._next_look = time.monotonic() + RETRY_S
@@ -100,7 +104,7 @@ class SharedDetector(Detector):
                     with self._switch:
                         self._fallback = None
                     log.info("detector now at %s", daemon[1])
-                return _map_results(found, min_score)
+                return results
         return self._local().detect(frame_rgb, min_score)
 
 
@@ -116,3 +120,6 @@ class RemoteDetector(SharedDetector):
     def _find(self):
         url = modeld.remote_url()
         return ("url", url) if url else None
+
+    def _send(self, daemon, frame_rgb):
+        return modeld.send(daemon, frame_rgb, token=modeld.remote_token())

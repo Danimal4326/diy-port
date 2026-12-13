@@ -149,11 +149,11 @@ def _socket_request(path, image_rgb, timeout=10.0):
     return body.get("detections") or []
 
 
-def send(daemon, image_rgb):
+def send(daemon, image_rgb, *, token=""):
     """Detections from `daemon`, a pair as discover() returns it. Raises OSError."""
     kind, value = daemon
     if kind == "url":
-        return http_request(value, image_rgb)
+        return http_request(value, image_rgb, token=token)
     try:
         return _socket_request(value, image_rgb)
     except (ValueError, struct.error) as e:

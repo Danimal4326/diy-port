@@ -286,6 +286,27 @@ class TestSharedDetector(unittest.TestCase):
                                   return_value=(True, "")):
             self.assertNotIn(detectors.resolve_local().NAME, ("shared", "remote"))
 
+    def test_malformed_daemon_answer_falls_back(self):
+        self._daemon(return_value=[{"label": "person", "score": "x",
+                                    "box": [1, 2, 3, 4]}])
+        det = SharedDetector(local=self._local())
+        det._next_look = 0
+        got = det.detect(np.zeros((4, 4, 3), np.uint8))
+        self.assertEqual(got[0]["label"], "local")
+        self.assertIsNone(det._daemon)
+
+    def test_auto_discovery_does_not_send_the_remote_token(self):
+        with mock.patch.object(modeld, "http_request") as post:
+            modeld.send(("url", "http://local:8090"), np.zeros((2, 2, 3), np.uint8))
+        self.assertEqual(post.call_args.kwargs["token"], "")
+
+    def test_remote_detector_sends_the_remote_token(self):
+        with mock.patch.object(modeld, "remote_token", return_value="secret"), \
+                mock.patch.object(modeld, "send") as send:
+            RemoteDetector()._send(("url", "http://remote:8090"),
+                                   np.zeros((2, 2, 3), np.uint8))
+        self.assertEqual(send.call_args.kwargs["token"], "secret")
+
     def test_looks_for_the_daemon_once_not_every_frame(self):
         discover, _ = self._daemon(return_value=[])
         det = SharedDetector()

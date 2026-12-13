@@ -361,7 +361,7 @@ container on host networking:
   firmware push pinned to 5.1.16 (fake update), four cameras paired, RTSP pulls
   running, the onnxruntime detector emitting a real `EventSmartDetect`
   (`person`, `edgeType: enter`) and a snapshot upload.
-- Status web UI (`sysinfo_server.py` on `127.0.0.1:8090` by default) serves on the Pi
+- Status web UI (`sysinfo_server.py` on `127.0.0.1:8092` by default in this stack) serves on the Pi
   (GPU/NPU blank).
 
 Confirmed on a Raspberry Pi 5 (Pi OS trixie) with a USB Coral, bridge stack next

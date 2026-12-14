@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 The DIY-Port project
+# macOS container (NAT + pf): see docs/how-to/docker.md#macos-orbstack--docker-desktop.
+
+name: diyport-macos
+
+services:
+  aiport:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+      args:
+        ACCEL: cpu
+    image: diyport-cpu
+    container_name: diyport-macos
+    # The wrapper keeps a stable identity and config in /data (deploy/docker/entrypoint.py).
+    entrypoint: ["python3", "deploy/docker/entrypoint.py"]
+    cap_add:
+      - NET_ADMIN
+    restart: unless-stopped
+    environment:
+      AIPORT_CONSOLE: "${AIPORT_CONSOLE:?the Protect console's IP, e.g. 192.0.2.1}"
+      AIPORT_ADVERTISE_IP: "${AIPORT_ADVERTISE_IP:?the Mac's alias address}"
+      AIPORT_HOSTNAME: "${AIPORT_HOSTNAME:-diyport-docker}"
+      AIPORT_DEBUG: "${AIPORT_DEBUG:-}"
+      AIPORT_DETECTOR: "${AIPORT_DETECTOR:-auto}"
+      AIPORT_MODELD_URL: "${AIPORT_MODELD_URL:-http://host.docker.internal:8090}"
+      AIPORT_MODELD_TOKEN: "${AIPORT_MODELD_TOKEN:-}"
+      AIPORT_MODELD_INPUT_SIZE: "${AIPORT_MODELD_INPUT_SIZE:-640}"
+    ports:
+      - "${AIPORT_ADVERTISE_IP}:${AIPORT_PUBLISH_PORT:-18443}:443"
+    shm_size: 256m   # per-camera snapshot JPEGs live in /dev/shm
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks: [diy-inference]
+    volumes:
+      - diyport-macos-data:/data
+
+networks:
+  # Shared by name with diy-key's compose.inference.yaml; whichever starts first makes
+  # it. Compose then warns that the other project did not create it, which is expected.
+  diy-inference:
+    name: diy-inference
+
+volumes:
+  diyport-macos-data:

@@ -13,7 +13,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-import onvif_push  # noqa: E402
+from diyport.protocol.onvif import push as onvif_push
 import run_all  # noqa: E402
 
 DEST = "tcp://192.0.2.1:7550?retryInterval=1&connectTimeout=5"
@@ -260,7 +260,7 @@ class TestSupervisor(unittest.TestCase):
             target = os.path.join(bindir, "diyport-restreamer-linux-arm64")
             with open(target, "w"):
                 pass
-            with mock.patch.object(run_all, "HERE", os.path.join(d, "diyport")), \
+            with mock.patch.object(run_all, "REPO", d), \
                     mock.patch.dict(os.environ, {"DIYPORT_RESTREAMER_BIN": ""}):
                 self.assertEqual(run_all.restreamer_bin(), target)
                 os.environ["DIYPORT_RESTREAMER_BIN"] = "/x"

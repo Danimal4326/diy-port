@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The DIY-Port project
-"""stationary.py: Frigate's pixel check for parked objects, on synthetic frames."""
+"""diyport.detect.stationary.py: Frigate's pixel check for parked objects, on synthetic frames."""
 import os
 import sys
 import unittest
@@ -11,7 +11,7 @@ if _ROOT not in sys.path:
 
 try:
     import numpy as np
-    import stationary
+    from diyport.detect import stationary
 except ImportError:  # no OpenCV/numpy on this host
     stationary = None
 
@@ -29,7 +29,7 @@ def scene(car_at=200, noise=0, seed=1):
     return f
 
 
-@unittest.skipIf(stationary is None, "stationary.py needs OpenCV and numpy")
+@unittest.skipIf(stationary is None, "diyport.detect.stationary.py needs OpenCV and numpy")
 class TestStillThere(unittest.TestCase):
     def setUp(self):
         self.state = stationary.anchor(scene(), BOX)

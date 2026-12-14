@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The DIY-Port project
-"""envutil.py: one parser per kind of AIPORT_* setting."""
+"""diyport.core.envutil.py: one parser per kind of AIPORT_* setting."""
 import os
 import sys
 import unittest
@@ -10,7 +10,7 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-import envutil  # noqa: E402
+from diyport.core import envutil
 
 
 class TestEnv(unittest.TestCase):

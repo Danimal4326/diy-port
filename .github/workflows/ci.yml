@@ -31,11 +31,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y shellcheck
-          shellcheck -x scripts/*.sh docker/run-smoke-test.sh
+          shellcheck -x deploy/linux/*.sh deploy/macos/*.sh deploy/docker/run-smoke-test.sh
       - name: Hadolint
         uses: hadolint/hadolint-action@54c9adbab1582c2ef04b2016b760714a4bfde3cf # v3.1.0
         with:
-          dockerfile: docker/Dockerfile
+          dockerfile: deploy/docker/Dockerfile
 
   test:
     runs-on: ubuntu-latest
@@ -46,13 +46,13 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
-          cache-dependency-path: diyport/requirements.txt
+          cache-dependency-path: pyproject.toml
       - name: Install dependencies
-        run: pip install -r diyport/requirements.txt
+        run: pip install -e .
       - name: Install OpenVINO (its backend tests run on OpenVINO's CPU plugin)
         run: pip install openvino
       - name: Unit tests
-        run: cd diyport && python3 -m unittest discover -s tests -v
+        run: python3 -m unittest discover -s diyport/tests -t . -v
 
   go:
     runs-on: ubuntu-latest
@@ -83,9 +83,9 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Build CPU image (amd64)
-        run: docker build -f docker/Dockerfile -t diyport-cpu .
+        run: docker build -f deploy/docker/Dockerfile -t diyport-cpu .
       - name: No-hardware smoke test
         env:
           SKIP_BUILD: "1"
           WAIT: "20"
-        run: ./docker/run-smoke-test.sh
+        run: ./deploy/docker/run-smoke-test.sh

@@ -14,7 +14,7 @@ from unittest import mock
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(_HERE))
 
-import onvif_media  # noqa: E402
+from diyport.protocol.onvif import media as onvif_media
 
 _ENV = ('<?xml version="1.0" encoding="UTF-8"?><env:Envelope '
         'xmlns:env="http://www.w3.org/2003/05/soap-envelope" '

@@ -13,7 +13,7 @@ _ROOT = os.path.dirname(_HERE)
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-import run_all  # noqa: E402
+from diyport import run_all  # noqa: E402
 
 
 class TestReporterWiring(unittest.TestCase):
@@ -27,7 +27,7 @@ class TestReporterWiring(unittest.TestCase):
         proc.poll.return_value = 1  # one supervised-exit pass
         argv = ["run_all.py", "--iface", "eth0", "--mac", "fixture-mac",
                 "--state-dir", self.d]
-        base_env = {"DIY_ORCHESTRATOR": "1"}
+        base_env = {"DIYPORT_ORCHESTRATOR": "1"}
         base_env.update(env or {})
         with mock.patch.dict(os.environ, base_env, clear=False), \
                 mock.patch.object(run_all.os, "geteuid", return_value=0), \
@@ -43,18 +43,19 @@ class TestReporterWiring(unittest.TestCase):
     def test_reporter_starts_by_default(self):
         rc, cmds = self._run()
         self.assertEqual(rc, 1)
-        names = [os.path.basename(c[1]) for c in cmds]
-        self.assertEqual(names, ["discovery.py", "http_api.py", "ucp4_client.py",
-                                 "avclient.py", "reporter.py"])
+        names = [c[2] for c in cmds]
+        self.assertEqual(names, ["diyport.protocol.discovery", "diyport.protocol.adopt_http",
+                                 "diyport.protocol.ucp4.client", "diyport.protocol.avclient",
+                                 "diyport.orchestrator.reporter"])
         reporter = cmds[-1]
         self.assertEqual(reporter[reporter.index("--state-dir") + 1], self.d)
         self.assertIn("--device-id", reporter)
         self.assertIn("--hostname", reporter)
 
     def test_reporter_can_be_disabled(self):
-        _, cmds = self._run({"DIY_ORCHESTRATOR": "0"})
-        names = [os.path.basename(c[1]) for c in cmds]
-        self.assertNotIn("reporter.py", names)
+        _, cmds = self._run({"DIYPORT_ORCHESTRATOR": "0"})
+        names = [c[2] for c in cmds]
+        self.assertNotIn("diyport.orchestrator.reporter", names)
 
 
 if __name__ == "__main__":

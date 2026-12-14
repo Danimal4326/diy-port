@@ -7,7 +7,7 @@ adopt. Use hardware and a console you own.
 
 ```sh
 git clone https://github.com/hutchx86/diy-port && cd diy-port
-sudo scripts/install.sh --console <console-ip> [--parent-iface <iface>]
+sudo deploy/linux/install.sh --console <console-ip> [--parent-iface <iface>]
 ```
 
 The installer adds system packages, a venv, model assets, the RKNN runtime, a
@@ -17,7 +17,7 @@ checkout root. The board needs `rknn-toolkit-lite2` and a working NPU runtime.
 ## Raspberry Pi or Docker host
 
 ```sh
-AIPORT_CONSOLE_HOST=<console-ip> docker compose up -d --build
+AIPORT_CONSOLE_HOST=<console-ip> docker compose -f deploy/docker/compose.yaml up -d --build
 ```
 
 The default image is CPU. For a Coral build use `ACCEL=edgetpu`; for an Intel
@@ -31,8 +31,8 @@ Docker Desktop cannot provide a LAN L2 device. Run bare metal:
 ```sh
 brew install ffmpeg
 python3 -m venv venv
-venv/bin/pip install -r diyport/requirements.txt onnxruntime
-venv/bin/python scripts/fetch_models.py --backend cpu
+venv/bin/pip install -e ".[cpu]"
+venv/bin/python tools/fetch_models.py --backend cpu
 venv/bin/python diyport/run_all.py --iface en0 --state-dir ~/.diy-port/native/state
 ```
 

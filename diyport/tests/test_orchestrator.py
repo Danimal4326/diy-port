@@ -14,18 +14,13 @@ from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from unittest import mock
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
-_ROOT = os.path.dirname(_HERE)
-for _path in (_ROOT, os.path.join(_ROOT, "stage6_orchestrator")):
-    if _path not in sys.path:
-        sys.path.insert(0, _path)
+from diyport.orchestrator import client
+from diyport.orchestrator import control
+from diyport.orchestrator import payload
+from diyport.orchestrator import settings
 
-import client  # noqa: E402
-import control  # noqa: E402
-import payload  # noqa: E402
-import settings  # noqa: E402
-
-for _key in [k for k in os.environ if k.startswith("DIY_ORCHESTRATOR_")]:
+for _key in [k for k in os.environ
+             if k.startswith(("DIYPORT_ORCHESTRATOR_", "DIY_ORCHESTRATOR_"))]:
     os.environ.pop(_key, None)
 
 
@@ -172,8 +167,32 @@ class TestClientConfig(unittest.TestCase):
                     "http://169.254.10.5:8080/api/v1/report"):
             with self.assertRaises(ValueError):
                 client.validate_url(bad)
-        with mock.patch.dict(os.environ, {"DIY_ORCHESTRATOR_ALLOW_HTTP": "1"}):
+        with mock.patch.dict(os.environ, {"DIYPORT_ORCHESTRATOR_ALLOW_HTTP": "1"}):
             client.validate_url("http://orch.example:8080/api/v1/report")
+
+    def test_new_environment_names_win_over_legacy(self):
+        with mock.patch.dict(os.environ, {
+                "DIYPORT_ORCHESTRATOR_ENDPOINT": "https://new.example/api/v1/report",
+                "DIYPORT_ORCHESTRATOR_KEY": "diyo_new",
+                "DIY_ORCHESTRATOR_ENDPOINT": "https://old.example/api/v1/report",
+                "DIY_ORCHESTRATOR_KEY": "diyo_old"}):
+            cfg = client.report_config_from_env()
+        self.assertEqual(cfg["endpoint"], "https://new.example/api/v1/report")
+        self.assertEqual(cfg["key"], "diyo_new")
+
+    def test_legacy_environment_names_still_work(self):
+        with mock.patch.dict(os.environ, {
+                "DIY_ORCHESTRATOR_ENDPOINT": "https://old.example/api/v1/report",
+                "DIY_ORCHESTRATOR_KEY": "diyo_old",
+                "DIY_ORCHESTRATOR_INTERVAL": "45"}, clear=True):
+            cfg = client.report_config_from_env()
+        self.assertEqual(cfg["endpoint"], "https://old.example/api/v1/report")
+        self.assertEqual(cfg["key"], "diyo_old")
+        self.assertEqual(cfg["interval"], 45)
+
+    def test_legacy_disable_still_works(self):
+        with mock.patch.dict(os.environ, {"DIY_ORCHESTRATOR": "0"}, clear=True):
+            self.assertFalse(client.reporter_enabled())
 
     def test_retry_after_is_capped(self):
         self.assertEqual(client._retry_after({"Retry-After": "999999"}),
@@ -221,6 +240,39 @@ class TestClientConfig(unittest.TestCase):
             urlopen=lambda *a, **k: Response())
         self.assertEqual(status, 202)
         self.assertEqual(client.reported_camera_names(body), {"020000000001": "Driveway"})
+
+    def test_post_enroll_redeems_a_one_time_token(self):
+        class Response:
+            status = 200
+            headers = {}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self, _n):
+                return json.dumps({
+                    "schema": "diy.enroll/v1",
+                    "report_endpoint": "https://192.0.2.10:8099/api/v1/report",
+                    "report_key": "diyo_report",
+                    "control_key": "diyo_control",
+                    "interval_seconds": 15,
+                }).encode()
+
+        seen = {}
+
+        def fake_urlopen(req, **kwargs):
+            seen["body"] = json.loads(req.data)
+            return Response()
+
+        enrolled = client.post_enroll(
+            "https://192.0.2.10:8099/api/v1/report", "diyoe_test_token",
+            urlopen=fake_urlopen)
+        self.assertEqual(seen["body"], {"token": "diyoe_test_token"})
+        self.assertEqual(enrolled["report_key"], "diyo_report")
+        self.assertEqual(enrolled["control_key"], "diyo_control")
 
     def test_integration_boundary_errors_are_distinct(self):
         with self.assertRaises(client.UnknownIntegration) as ctx:
@@ -276,8 +328,8 @@ class TestSettings(unittest.TestCase):
 
     def test_file_only_save_ignores_environment(self):
         with mock.patch.dict(os.environ, {
-                "DIY_ORCHESTRATOR_ENDPOINT": "https://env.example/api/v1/report",
-                "DIY_ORCHESTRATOR_KEY": "diyo_env"}):
+                "DIYPORT_ORCHESTRATOR_ENDPOINT": "https://env.example/api/v1/report",
+                "DIYPORT_ORCHESTRATOR_KEY": "diyo_env"}):
             _, err = settings.save(
                 self.d, endpoint="https://orch.example/api/v1/report",
                 report_key="", control_key="", interval=30, ca="", allow_env=False)
@@ -577,10 +629,10 @@ class TestReviewFixes(unittest.TestCase):
 
     # -- settings ----------------------------------------------------------
     def test_bad_environment_returns_an_error_instead_of_raising(self):
-        for env in ({"DIY_ORCHESTRATOR_ENDPOINT": "http://o/wrong",
-                     "DIY_ORCHESTRATOR_KEY": "diyo_k"},
-                    {"DIY_ORCHESTRATOR_ENDPOINT": "http://127.0.0.1/api/v1/report",
-                     "DIY_ORCHESTRATOR_KEY": "not-a-diyo-key"}):
+        for env in ({"DIYPORT_ORCHESTRATOR_ENDPOINT": "http://o/wrong",
+                     "DIYPORT_ORCHESTRATOR_KEY": "diyo_k"},
+                    {"DIYPORT_ORCHESTRATOR_ENDPOINT": "http://127.0.0.1/api/v1/report",
+                     "DIYPORT_ORCHESTRATOR_KEY": "not-a-diyo-key"}):
             with self.subTest(env=env), mock.patch.dict(os.environ, env):
                 cfg, err = settings.load(self.d)
                 self.assertIsNone(cfg)
@@ -588,9 +640,9 @@ class TestReviewFixes(unittest.TestCase):
 
     def test_environment_commands_endpoint_is_honoured(self):
         with mock.patch.dict(os.environ, {
-                "DIY_ORCHESTRATOR_ENDPOINT": "http://127.0.0.1/api/v1/report",
-                "DIY_ORCHESTRATOR_KEY": "diyo_k",
-                "DIY_ORCHESTRATOR_COMMANDS_ENDPOINT": "http://127.0.0.1/custom/commands"}):
+                "DIYPORT_ORCHESTRATOR_ENDPOINT": "http://127.0.0.1/api/v1/report",
+                "DIYPORT_ORCHESTRATOR_KEY": "diyo_k",
+                "DIYPORT_ORCHESTRATOR_COMMANDS_ENDPOINT": "http://127.0.0.1/custom/commands"}):
             cfg, err = settings.load(self.d)
         self.assertEqual(err, "")
         self.assertEqual(cfg["commands_url"], "http://127.0.0.1/custom/commands")
@@ -705,7 +757,7 @@ class TestReviewFixes(unittest.TestCase):
 
 class TestReporterLoop(unittest.TestCase):
     def setUp(self):
-        import reporter  # noqa: E402 - imports sysinfo_server, so keep it local
+        from diyport.orchestrator import reporter
         self.reporter = reporter
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -793,7 +845,7 @@ class TestReporterLoop(unittest.TestCase):
         self.assertEqual(status["last_error"], "unknown_integration")
 
     def test_control_poll_uses_a_long_wait(self):
-        import control
+        from diyport.orchestrator import control
         stop = mock.MagicMock()
         stop.is_set.side_effect = [False, True]
         seen = {}
@@ -904,7 +956,7 @@ class TestRetryAction(unittest.TestCase):
             self.assertEqual(waits, [want])
 
     def test_wait_or_wake_returns_early_and_clears(self):
-        import reporter
+        from diyport.orchestrator import reporter
         stop = threading.Event()
         wake = threading.Event()
         wake.set()
@@ -914,7 +966,7 @@ class TestRetryAction(unittest.TestCase):
         self.assertFalse(wake.is_set())
 
     def test_wait_or_wake_stops_on_stop(self):
-        import reporter
+        from diyport.orchestrator import reporter
         stop = threading.Event()
         stop.set()
         self.assertFalse(reporter._wait_or_wake(stop, None, 5))
@@ -923,7 +975,7 @@ class TestRetryAction(unittest.TestCase):
 
 class SampleBufferTest(unittest.TestCase):
     def test_sampler_fills_and_drops_delivered(self):
-        import reporter
+        from diyport.orchestrator import reporter
         count = {"n": 0}
 
         def collect():

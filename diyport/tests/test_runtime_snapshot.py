@@ -15,8 +15,8 @@ _ROOT = os.path.dirname(_HERE)
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-import avclient  # noqa: E402
-import runtime_snapshot  # noqa: E402
+from diyport.protocol import avclient
+from diyport.host import runtime_snapshot
 
 
 class TestRuntimeFile(unittest.TestCase):

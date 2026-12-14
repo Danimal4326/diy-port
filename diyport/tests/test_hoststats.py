@@ -7,13 +7,13 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import hoststats  # noqa: E402
+from diyport.host import hoststats
 
 # ps -A -o pid=,ppid=,time=,args= on macOS (hundredths) and on Linux (whole seconds, days)
 MAC_PS = """\
     1     0   1:02.50 /sbin/launchd
   500     1   0:10.00 /opt/homebrew/bin/python3 diyport/run_all.py --iface en0
-  501   500   2:00.00 /opt/homebrew/bin/python3 diyport/avclient.py --iface en0
+  501   500   2:00.00 /opt/homebrew/bin/python3 diyport/protocol/avclient.py --iface en0
   502   501   1:00.00 ffmpeg -loglevel warning -rtsp_transport tcp -i rtsp://x
   600     1   0:01.00 /Applications/Fregata.app/Contents/MacOS/Fregata
   601   600   3:00.00 frigate.detector:coreml

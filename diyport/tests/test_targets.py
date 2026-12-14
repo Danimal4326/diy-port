@@ -12,7 +12,7 @@ _ROOT = os.path.dirname(_HERE)
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-import targets  # noqa: E402
+from diyport.targets import targets
 
 
 class ImmediateThread:
@@ -125,7 +125,7 @@ class TestTargets(unittest.TestCase):
 
 
     def test_instance_unit_loads_its_env_file(self):
-        import instance_manager
+        from diyport.targets import instance_manager
         unit = instance_manager._build_unit({
             "name": "main", "mode": "physical", "iface": "eth0",
             "mac": "FCECDA000001", "device_id": "id", "hostname": "h",

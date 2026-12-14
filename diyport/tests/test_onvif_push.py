@@ -17,7 +17,7 @@ from unittest import mock
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(_HERE))
 
-import onvif_push  # noqa: E402
+from diyport.protocol.onvif import push as onvif_push
 
 
 def _flv(tags):

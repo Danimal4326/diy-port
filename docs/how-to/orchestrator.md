@@ -1,21 +1,25 @@
 # Orchestrator reporting and control
 
 A diy-port instance can report to a diy-orchestrator and accept typed control
-actions. The reporter is a separate `stage6_orchestrator` child; it starts
+actions. The reporter is a separate `diyport.orchestrator` child; it starts
 automatically and idles until configured.
 
 ## Configure
 
-1. **Local web UI**: open `127.0.0.1:8090`, choose the instance and fill in the
-   orchestrator form. The endpoint and keys are written to
+1. **Local web UI**: open `127.0.0.1:8090`, choose the instance and either
+   paste a one-time `diyoe_` adoption token from the orchestrator's deployment
+   page, or fill in the endpoint and keys manually. The token is exchanged once
+   for the report and control keys; the keys are written to
    `<state-dir>/orchestrator.json` at 0600. The reporter reloads it on the next
    cycle, so no restart is needed.
-2. **Environment**: `DIY_ORCHESTRATOR_ENDPOINT`, `DIY_ORCHESTRATOR_KEY`,
-   optional `DIY_ORCHESTRATOR_CONTROL_KEY`, `DIY_ORCHESTRATOR_INTERVAL`
-   (default 30), `DIY_ORCHESTRATOR_CA` and
-   `DIY_ORCHESTRATOR_COMMANDS_ENDPOINT` (default derived from the report URL).
-   `DIY_ORCHESTRATOR=0` disables the child. The quick installer writes
+2. **Environment**: `DIYPORT_ORCHESTRATOR_ENDPOINT`,
+   `DIYPORT_ORCHESTRATOR_KEY`, optional `DIYPORT_ORCHESTRATOR_CONTROL_KEY`,
+   `DIYPORT_ORCHESTRATOR_INTERVAL` (default 30), `DIYPORT_ORCHESTRATOR_CA` and
+   `DIYPORT_ORCHESTRATOR_COMMANDS_ENDPOINT` (default derived from the report
+   URL). `DIYPORT_ORCHESTRATOR=0` disables the child. The quick installer writes
    `/etc/diy-port/orchestrator.env`.
+
+The old `DIY_ORCHESTRATOR_*` names still work with a one-time warning.
 
 The saved file takes precedence; the environment is the fallback after the file
 is cleared. An invalid value is logged and retried; it does not stop the

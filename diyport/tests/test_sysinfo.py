@@ -15,15 +15,8 @@ from http.server import ThreadingHTTPServer
 from unittest import mock
 from urllib import request
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
-_ROOT = os.path.dirname(_HERE)
-_ORCH = os.path.join(_ROOT, "stage6_orchestrator")
-for _path in (_ROOT, _ORCH):
-    if _path not in sys.path:
-        sys.path.insert(0, _path)
-
-import sysinfo_server  # noqa: E402
-import settings as orch_settings  # noqa: E402
+from diyport.webui import server as sysinfo_server
+from diyport.orchestrator import settings as orch_settings
 
 
 class TestBindDefault(unittest.TestCase):
@@ -200,6 +193,35 @@ class TestSettingsHTTP(unittest.TestCase):
         self.assertTrue(out["ok"])
         self.assertTrue(out["summary"]["report_key_set"])
         self.assertNotIn("diyo_report", json.dumps(out))
+
+    def test_adopt_redeems_a_token_and_hides_the_keys(self):
+        token = sysinfo_server._new_token()
+        enrolled = {
+            "schema": "diy.enroll/v1",
+            "report_endpoint": "https://orch.example/api/v1/report",
+            "report_key": "diyo_report",
+            "control_key": "diyo_control",
+            "interval_seconds": 15,
+        }
+        with mock.patch.object(sysinfo_server.orchestrator_client, "post_enroll",
+                               return_value=enrolled) as redeem:
+            body = json.dumps({
+                "endpoint": "https://orch.example/api/v1/report",
+                "token": "diyoe_test_token",
+                "ca": "",
+            }).encode()
+            req = request.Request(self.base + "/api/orchestrator/main/adopt",
+                                  data=body, method="POST",
+                                  headers={"Content-Type": "application/json",
+                                           "X-CSRF-Token": token, "X-UI-Token": "tok"})
+            with request.urlopen(req, timeout=5) as r:
+                out = json.load(r)
+        self.assertTrue(out["ok"])
+        self.assertTrue(out["summary"]["report_key_set"])
+        self.assertTrue(out["summary"]["control_key_set"])
+        self.assertNotIn("diyo_report", json.dumps(out))
+        self.assertNotIn("diyo_control", json.dumps(out))
+        redeem.assert_called_once()
 
     def test_save_accepts_a_non_loopback_client(self):
         # Containers and port forwards reach the server from a bridge address, not
@@ -470,7 +492,7 @@ class TestConsoleHTTP(unittest.TestCase):
     def test_management_posts_require_the_token(self):
         paths = ("/api/instances/create", "/api/instances/destroy",
                  "/api/orchestrator/main", "/api/orchestrator/main/clear",
-                 "/api/orchestrator/main/retry")
+                 "/api/orchestrator/main/retry", "/api/orchestrator/main/adopt")
         saved = orch_settings.summary(self.d, allow_env=False)
         with mock.patch.object(sysinfo_server, "create_instance") as create, \
                 mock.patch.object(sysinfo_server, "destroy_instance") as destroy:
@@ -492,7 +514,7 @@ class TestConsoleHTTP(unittest.TestCase):
         sysinfo_server.activity.record(self.d, "detections")
         code, _ = self._post("/api/activity/clear", {"instance": "main"})
         self.assertEqual(code, 200)
-        self.assertFalse(os.path.exists(os.path.join(self.d, "activity.jsonl")))
+        self.assertFalse(os.path.exists(os.path.join(self.d, "diyport.host.activity.jsonl")))
 
     def test_path_test(self):
         with mock.patch.object(sysinfo_server.targets, "test_path", return_value={
@@ -539,7 +561,7 @@ class TestRetryRoute(unittest.TestCase):
             self.assertTrue(os.path.exists(orch_settings.retry_path(self.d)))
 
     def test_reporter_consumes_the_flag_file(self):
-        import reporter
+        from diyport.orchestrator import reporter
         orch_settings.request_retry(self.d)
         stop = threading.Event()
         wake = threading.Event()
@@ -549,7 +571,7 @@ class TestRetryRoute(unittest.TestCase):
         self.assertFalse(os.path.exists(orch_settings.retry_path(self.d)))
 
     def test_report_loop_runs_a_cycle_before_its_first_wait(self):
-        import reporter
+        from diyport.orchestrator import reporter
         order = []
         stop = threading.Event()
 

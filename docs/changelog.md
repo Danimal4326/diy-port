@@ -16,9 +16,9 @@
   send ordinary motion events (`EventSmartMotion` start/stop, timed by Protect's
   `ChangeSmartMotionSettings`), so motion-only events and motion-triggered recording
   no longer depend on the camera's own events that Protect drops. Pluggable detector
-  backends (`diyport/detectors/`): RK3588
+  backends (`diyport/detect/detectors/`): RK3588
   NPU, Coral Edge TPU (Raspberry Pi 5) and CPU/Core ML, chosen by `[hardware]
-  detector` / `install.sh --accel`; ONVIF cameras (video push to Protect plus
+  detector` / `deploy/linux/install.sh --accel`; ONVIF cameras (video push to Protect plus
   detection); a Docker bridge setup for a console on the same host; credentials
   masked in logs; macOS bare-metal support (Core ML on Apple silicon); CPU
   Docker image + Komodo stack (x86_64 / arm64); Pi 4 hardware-decode + detector
@@ -29,7 +29,7 @@
   decode and detector tuning; Docker CPU image/Komodo stack.
 - **2026-09** - Line Crossing; paired-camera snapshot retrieval over UCP4; the
   `connectionHost` upload fix; event/feature-flag dedupe; multi-instance systemd
-  units; one-shot `install.sh`.
+  units; one-shot `deploy/linux/install.sh`.
 - **2026-08** - initial protocol stack: discovery, adoption, both WebSocket
   connections, NPU detection and `EventSmartDetect` with thumbnails.
 

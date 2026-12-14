@@ -1,7 +1,7 @@
-# Build context is the repo root (see docker/Dockerfile).
+# Build context is the repo root (see deploy/docker/Dockerfile).
 .git
 .github
-rknn_convert/
+tools/rknn_convert/
 docs/
 # Superseded duplicated CPU tree (only present if checked out from the old branch)
 diyport/x86/
@@ -16,7 +16,7 @@ diyport/x86/
 *.log
 **/*.log
 **/.env
-docker/.env
+deploy/docker/.env
 **/*.pem
 **/*.key
 **/*.crt

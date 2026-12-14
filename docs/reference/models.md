@@ -1,6 +1,6 @@
 # Model assets
 
-Binaries are not committed. `scripts/fetch_models.py` downloads the open models
+Binaries are not committed. `tools/fetch_models.py` downloads the open models
 used by each backend:
 
 | Asset | Backend | Source |
@@ -19,10 +19,10 @@ OpenVINO backend also accepts an OpenVINO IR `.xml` with its `.bin`.
 `yolov5s_relu.rknn` is built on x86 with `rknn-toolkit2`:
 
 ```sh
-python3 scripts/fetch_models.py --convert
+python3 tools/fetch_models.py --convert
 ```
 
-`install.sh` resolves a prebuilt model from `--rknn`, a local `models-rknn/`
+`deploy/linux/install.sh` resolves a prebuilt model from `--rknn`, a local `models-rknn/`
 checkout, the conversion directory or a download from `--rknn-url`,
 `DIYPORT_RKNN_URL` or the default URL. The default source is
 [`hutchx86/pi-port-models`](https://github.com/hutchx86/pi-port-models) tag

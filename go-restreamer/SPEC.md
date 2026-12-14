@@ -7,7 +7,7 @@ streams to Protect, as `onvif_push.py` does today with ffmpeg/GStreamer. Python 
 `AIPORT_ONVIF_MODE=go` (same "<default>[,<deviceID>=<mode>]" syntax as the existing modes).
 
 ## Ground truth
-`diyport/onvif_push.py` (+ `onvif_restream.py`, `shared_decode.py`) is what Protect is proven
+`diyport/protocol/onvif/push.py` (+ `diyport/protocol/onvif/restream.py`, `diyport/detect/shared_decode.py`) is what Protect is proven
 to accept. Where this spec and that code disagree on the wire (handshake, FLV tags, metadata
 fields, timestamps, channel names, how video1/2/3 map to camera streams, audio), **the
 Python wins**. Read it before writing wire code.
@@ -49,10 +49,10 @@ profiles. If Python's existing push needs more per-channel fields (keys, tokens,
 metadata), add them; Python and Go agree via this file and `internal/rpc/protocol.go`.
 
 ## Shared decode (deviation from the original spec: no POSIX shm)
-diy-port already does shared decode: `shared_decode.py` reads the pushed video1 from
+diy-port already does shared decode: `diyport/detect/shared_decode.py` reads the pushed video1 from
 `onvif_push`'s **DetectServer** socket. The Go restreamer serves the **same DetectServer
 protocol** for video1 (path given in `shared_decode.socket` in `configure_camera`), so
-`avclient`/`shared_decode.py` work unchanged. Match the Python DetectServer byte for byte.
+`diyport/protocol/avclient.py`/`diyport/detect/shared_decode.py` work unchanged. Match the Python DetectServer byte for byte.
 
 ## Rules
 - Every source file starts with `// SPDX-License-Identifier: AGPL-3.0-or-later` (Python: `#`).

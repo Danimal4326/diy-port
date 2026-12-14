@@ -15,8 +15,8 @@ _ROOT = os.path.dirname(_HERE)
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-import ucp4_client  # noqa: E402
-import config  # noqa: E402
+from diyport.protocol.ucp4 import client as ucp4_client
+from diyport.core import config
 
 
 class TestPackRecord(unittest.TestCase):
@@ -51,13 +51,13 @@ class TestPackRecord(unittest.TestCase):
 
     def test_raw_record_format3(self):
         jpeg = b"\xff\xd8" + b"\x00" * 100000 + b"\xff\xd9"
-        rec = ucp4_client.pack_raw_record(2, jpeg)
+        rec = ucp4_client.pack_record(2, jpeg)
         rtype, rec_format, _compressed, _reserved, length = struct.unpack(">BBBBI", rec[:8])
         self.assertEqual((rtype, rec_format, length), (2, 3, len(jpeg)))
         self.assertEqual(rec[8:], jpeg)
 
     def test_pack_raw_message_head_json_body_raw(self):
-        data = ucp4_client.pack_raw_message({"type": "response", "id": "n"}, b"\xff\xd8\xff\xd9")
+        data = ucp4_client.pack_message({"type": "response", "id": "n"}, b"\xff\xd8\xff\xd9")
         recs = ucp4_client.unpack_all_records(data)
         self.assertEqual(recs[0][2], {"type": "response", "id": "n"})
         self.assertEqual(recs[1][1], 3)  # raw format marker

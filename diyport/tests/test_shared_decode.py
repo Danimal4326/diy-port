@@ -10,8 +10,8 @@ import threading
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-import onvif_push  # noqa: E402
-import shared_decode as sd  # noqa: E402
+from diyport.protocol.onvif import push as onvif_push
+from diyport.detect import shared_decode as sd
 
 DETECT_FPS = 10  # tests pin the rate they exercise; avclient.DETECT_FPS is env-tunable
 

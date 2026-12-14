@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The DIY-Port project
-"""regions.py (Frigate's region clustering and merging) and avclient's region detection."""
+"""diyport.detect.regions.py (Frigate's region clustering and merging) and avclient's region detection."""
 import importlib.util
 import os
 import sys
@@ -15,8 +15,8 @@ import numpy as np  # noqa: E402
 
 os.environ.setdefault("AIPORT_TICK_S", "0.33")       # tests assume macOS's tick and
 os.environ.setdefault("AIPORT_DETECT_FPS", "10")    # detection rate on every platform
-import avclient as av  # noqa: E402
-import regions  # noqa: E402
+from diyport.protocol import avclient as av
+from diyport.detect import regions
 
 _CV2 = importlib.util.find_spec("cv2") is not None   # the Frigate motion gate, regions, stationary
 

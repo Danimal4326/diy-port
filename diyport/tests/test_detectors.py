@@ -6,6 +6,7 @@ isn't importable; no accelerator is needed. The OpenVINO runtime tests build
 tiny models in memory and run them on OpenVINO's CPU plugin (skipped without
 `pip install openvino`).
 """
+import io
 import os
 import sys
 import unittest
@@ -18,12 +19,15 @@ if _ROOT not in sys.path:
 
 try:
     import numpy as np
-    import detectors
-    from detectors import postprocess
-    from detectors import edgetpu
-    from detectors import cpu
-    from detectors import openvino as ovdet
-    from detectors.edgetpu import EdgeTpuDetector
+    from diyport.detect import detectors
+    from diyport.detect import modeld
+    from diyport.detect.detectors import postprocess
+    from diyport.detect.detectors import edgetpu
+    from diyport.detect.detectors import cpu
+    from diyport.detect.detectors import openvino as ovdet
+    from diyport.detect.detectors.edgetpu import EdgeTpuDetector
+    from diyport.detect.detectors.shared import SharedDetector
+    from diyport.detect.detectors.shared import RemoteDetector
     _IMPORT_ERR = None
 except Exception as exc:  # numpy missing, etc.
     detectors = None
@@ -199,6 +203,158 @@ class TestResolve(unittest.TestCase):
     def test_unknown_name(self):
         with self.assertRaises(ValueError):
             detectors.resolve("tpu9000")
+
+
+@unittest.skipIf(detectors is None, f"detectors unavailable ({_IMPORT_ERR})")
+class TestSharedDetector(unittest.TestCase):
+    def test_uses_http_url_when_configured(self):
+        with mock.patch.object(modeld, "discover",
+                               return_value=("url", "http://inference:8090")), \
+                mock.patch.object(modeld, "http_request",
+                                  return_value=[{"label": "person", "score": 0.9,
+                                                 "box": [1, 2, 3, 4]}]) as post:
+            got = modeld.send(modeld.discover(), np.zeros((4, 4, 3), np.uint8))
+        self.assertEqual(got[0]["label"], "person")
+        post.assert_called_once()
+
+    def test_maps_key_labels_and_filters(self):
+        found = [
+            {"label": "car", "score": 0.8, "box": [1, 2, 3, 4]},
+            {"label": "person", "score": 0.9, "box": [5, 6, 7, 8]},
+            {"label": "toaster", "score": 0.7, "box": [0, 0, 1, 1]},
+        ]
+        with mock.patch.object(modeld, "discover", return_value=("url", "http://d")), \
+                mock.patch.object(modeld, "send", return_value=found):
+            det = SharedDetector()
+            results = det.detect(np.zeros((10, 20, 3), np.uint8), min_score=0.85)
+        self.assertEqual([r["objectType"] for r in results], ["person"])
+        self.assertEqual(results[0]["box"], (5.0, 6.0, 7.0, 8.0))
+
+    def test_explicit_name(self):
+        self.assertIs(detectors.resolve("shared"), SharedDetector)
+        self.assertIs(detectors.resolve("remote"), RemoteDetector)
+
+    def test_remote_uses_the_configured_url_only(self):
+        with mock.patch.object(modeld, "remote_url", return_value="http://r"), \
+                mock.patch.object(modeld, "send",
+                                  return_value=[{"label": "person", "score": 0.9,
+                                                 "box": [1, 2, 3, 4]}]) as post:
+            results = RemoteDetector().detect(np.zeros((4, 4, 3), np.uint8))
+        self.assertEqual(results[0]["objectType"], "person")
+        post.assert_called_once()
+
+    def test_discovery_finds_a_local_http_daemon(self):
+        with mock.patch.object(modeld, "http_healthy",
+                               side_effect=lambda url, **kw: url == "http://127.0.0.1:8090"):
+            self.assertEqual(modeld.discover(wait=0), ("url", "http://127.0.0.1:8090"))
+
+    def test_discovery_finds_the_diy_inference_alias(self):
+        with mock.patch.object(modeld, "http_healthy",
+                               side_effect=lambda url, **kw: url == "http://diy-inference:8090"):
+            self.assertEqual(modeld.discover(wait=0), ("url", "http://diy-inference:8090"))
+
+    def test_health_rejects_a_different_service(self):
+        body = b'{"ok":true,"service":"other","api":1}'
+        with mock.patch.object(modeld, "_open", return_value=io.BytesIO(body)):
+            self.assertFalse(modeld.http_healthy("http://daemon"))
+
+    def test_health_accepts_the_legacy_key_record(self):
+        body = b'{"ok":true,"model":"fixture","device":"CPU"}'
+        with mock.patch.object(modeld, "_open", return_value=io.BytesIO(body)):
+            self.assertTrue(modeld.http_healthy("http://daemon"))
+
+    def test_health_rejects_an_unknown_api(self):
+        for api in (0, 2, True):
+            body = ('{"ok":true,"service":"diy-inference","api":%s}' % api).encode()
+            with self.subTest(api=api), \
+                    mock.patch.object(modeld, "_open", return_value=io.BytesIO(body)):
+                self.assertFalse(modeld.http_healthy("http://daemon"))
+
+    def test_health_rejects_a_partial_version_record(self):
+        for body in (b'{"ok":true,"service":"diy-inference"}', b'{"ok":true,"api":1}'):
+            with self.subTest(body=body), \
+                    mock.patch.object(modeld, "_open", return_value=io.BytesIO(body)):
+                self.assertFalse(modeld.http_healthy("http://daemon"))
+
+    def test_remote_url_is_not_auto_discovery(self):
+        with mock.patch.object(modeld, "remote_url", return_value="http://remote:8090"), \
+                mock.patch.object(modeld, "discover", return_value=None), \
+                mock.patch.object(modeld, "http_healthy", return_value=True):
+            self.assertFalse(SharedDetector.available()[0])
+            self.assertTrue(RemoteDetector.available()[0])
+
+    def _local(self):
+        class Local:
+            NAME, input_size = "cpu", 640
+
+            def detect(self, frame, min_score=None):
+                return [{"objectType": "person", "label": "local"}]
+
+        return Local()
+
+    def _daemon(self, **send):
+        found = mock.patch.object(modeld, "discover", return_value=("url", "http://d"))
+        sent = mock.patch.object(modeld, "send", **send)
+        self.addCleanup(found.stop)
+        self.addCleanup(sent.stop)
+        return found.start(), sent.start()
+
+    def test_a_daemon_that_refuses_frames_leaves_the_local_backend(self):
+        _, send = self._daemon(side_effect=OSError("unauthorized"))
+        with mock.patch.object(detectors, "resolve_local",
+                               return_value=lambda path: self._local()) as load:
+            det = SharedDetector()
+            for _ in range(3):
+                det._next_look = 0
+                self.assertEqual(det.detect(np.zeros((4, 4, 3), np.uint8))[0]["label"], "local")
+        self.assertEqual(load.call_count, 1)
+
+    def test_the_local_stand_in_is_never_a_daemon(self):
+        with mock.patch.object(SharedDetector, "available", return_value=(True, "")), \
+                mock.patch.object(detectors.BACKENDS["cpu"], "available",
+                                  return_value=(True, "")):
+            self.assertNotIn(detectors.resolve_local().NAME, ("shared", "remote"))
+
+    def test_malformed_daemon_answer_falls_back(self):
+        for bad in ([{"label": "person", "score": "x", "box": [1, 2, 3, 4]}],
+                    [{"label": "person", "score": 0.9, "box": [1, 2, 3]}],
+                    [{"label": "person", "score": 0.9, "box": [1, 2, 3, 4, 5]}]):
+            with self.subTest(bad=bad):
+                self._daemon(return_value=bad)
+                det = SharedDetector(local=self._local())
+                det._next_look = 0
+                got = det.detect(np.zeros((4, 4, 3), np.uint8))
+                self.assertEqual(got[0]["label"], "local")
+                self.assertIsNone(det._daemon)
+
+    def test_auto_discovery_does_not_send_the_remote_token(self):
+        with mock.patch.object(modeld, "http_request") as post:
+            modeld.send(("url", "http://local:8090"), np.zeros((2, 2, 3), np.uint8))
+        self.assertEqual(post.call_args.kwargs["token"], "")
+
+    def test_remote_detector_sends_the_remote_token(self):
+        with mock.patch.object(modeld, "remote_token", return_value="secret"), \
+                mock.patch.object(modeld, "send") as send:
+            RemoteDetector()._send(("url", "http://remote:8090"),
+                                   np.zeros((2, 2, 3), np.uint8))
+        self.assertEqual(send.call_args.kwargs["token"], "secret")
+
+    def test_looks_for_the_daemon_once_not_every_frame(self):
+        discover, _ = self._daemon(return_value=[])
+        det = SharedDetector()
+        for _ in range(3):
+            det.detect(np.zeros((4, 4, 3), np.uint8))
+        self.assertEqual(discover.call_count, 1)
+
+    def test_moves_to_a_daemon_that_starts_later(self):
+        _, send = self._daemon(return_value=[])
+        det = SharedDetector(local=self._local())
+        self.assertEqual(det.detect(np.zeros((4, 4, 3), np.uint8))[0]["label"], "local")
+        send.assert_not_called()
+        det._next_look = 0
+        self.assertEqual(det.detect(np.zeros((4, 4, 3), np.uint8)), [])
+        self.assertIsNone(det._fallback)
+        self.assertEqual(det.input_size, 640)
 
 
 @unittest.skipIf(detectors is None, f"detectors unavailable ({_IMPORT_ERR})")

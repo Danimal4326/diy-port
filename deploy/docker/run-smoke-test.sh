@@ -55,7 +55,13 @@ if [ "$fail" -eq 0 ]; then
 import glob
 import sys
 
-want = ["discovery.py", "http_api.py", "ucp4_client.py", "avclient.py", "reporter.py"]
+want = [
+    "diyport.protocol.discovery",
+    "diyport.protocol.adopt_http",
+    "diyport.protocol.ucp4.client",
+    "diyport.protocol.avclient",
+    "diyport.orchestrator.reporter",
+]
 alive = {w: 0 for w in want}
 for p in glob.glob("/proc/[0-9]*/cmdline"):
     try:

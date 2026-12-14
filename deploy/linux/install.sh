@@ -514,7 +514,6 @@ case "$INFERENCE" in
         write_inference_env "$ENV_FILE" remote "$remote_url" "${AIPORT_MODELD_TOKEN:-$INFERENCE_TOKEN}"
         ;;
     auto)
-        installed=0
         remote_found=0
         if [ -n "$INFERENCE_TOKEN" ]; then
             for url in "http://127.0.0.1:$INFERENCE_PORT" "http://127.0.0.1:8091" "http://127.0.0.1:8090"; do
@@ -538,7 +537,6 @@ case "$INFERENCE" in
         elif [ -n "$INFERENCE_MODEL" ] && installer="$(inference_installer)"; then
             log "installing diy-inference from $installer"
             if sh "$installer" --model "$INFERENCE_MODEL" --port "$INFERENCE_PORT" ${ACCEL:+--device "$ACCEL"}; then
-                installed=1
                 for token_file in /etc/diy-inference/token /var/lib/diy-inference/token \
                                   "${XDG_STATE_HOME:-$HOME/.local/state}/diy-inference/token"; do
                     if [ -s "$token_file" ]; then INFERENCE_TOKEN="$(cat "$token_file")"; break; fi

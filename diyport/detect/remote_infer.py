@@ -27,6 +27,22 @@ def _enabled(kind):
     return mode == "remote" and bool(_url(kind))
 
 
+def _fallback(kind):
+    return (os.environ.get(f"AIPORT_{kind.upper()}_FALLBACK") or "").strip().lower() == "local"
+
+
+def detector_fallback():
+    return (os.environ.get("AIPORT_MODELD_FALLBACK") or "").strip().lower() == "local"
+
+
+def face_fallback():
+    return _fallback("face")
+
+
+def lpr_fallback():
+    return _fallback("lpr")
+
+
 def face_enabled():
     return _enabled("face")
 

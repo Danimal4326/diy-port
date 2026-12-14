@@ -358,6 +358,30 @@ class TestRemoteInference(unittest.TestCase):
         self.assertEqual(len(out), 1)
         self.assertEqual(out[0]["embedding"][0], 7.0)
 
+    def test_remote_face_unavailable_waits_without_local_models(self):
+        from unittest import mock
+        from diyport.detect import remote_infer
+        e = enrich.Enricher(faces_dir=None)
+        e.face = True
+        with mock.patch.dict(os.environ, {"AIPORT_FACE_MODE": "remote",
+                                          "AIPORT_FACE_MODELD_URL": "http://inference:8090"}), \
+                mock.patch.object(remote_infer, "face_healthy", return_value=False), \
+                mock.patch.object(e, "_get_face_models",
+                                  side_effect=AssertionError("local face models loaded")):
+            self.assertEqual(e.faces(_solid((0, 0, 0), 100), [[0, 0, 1000, 1000]]), [])
+
+    def test_remote_plates_unavailable_waits_without_local_models(self):
+        from unittest import mock
+        from diyport.detect import remote_infer
+        e = enrich.Enricher()
+        e.lpr = True
+        with mock.patch.dict(os.environ, {"AIPORT_LPR_MODE": "remote",
+                                          "AIPORT_LPR_MODELD_URL": "http://inference:8090"}), \
+                mock.patch.object(remote_infer, "lpr_healthy", return_value=False), \
+                mock.patch.object(e, "_get_alpr",
+                                  side_effect=AssertionError("local ALPR loaded")):
+            self.assertEqual(e.plates(_solid((0, 0, 0), 100), [[0, 0, 1000, 1000]]), [])
+
     def test_remote_plates_use_the_shared_reader(self):
         from unittest import mock
         from diyport.detect import remote_infer

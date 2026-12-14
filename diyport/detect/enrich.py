@@ -268,11 +268,18 @@ class Enricher:
         Plates narrower than PLATE_MIN_PX are left out: too small to read reliably."""
         if not self.lpr or img_bgr is None:
             return []
-        if remote_infer.lpr_healthy():
-            try:
-                return self._plates_remote(img_bgr, vehicle_coords)
-            except Exception:
-                log.warning("shared plate service failed; using local models", exc_info=True)
+        if remote_infer.lpr_enabled():
+            if remote_infer.lpr_healthy():
+                try:
+                    return self._plates_remote(img_bgr, vehicle_coords)
+                except Exception:
+                    if not remote_infer.lpr_fallback():
+                        log.warning("shared plate service failed; waiting for it", exc_info=True)
+                        return []
+                    log.warning("shared plate service failed; using local models", exc_info=True)
+            elif not remote_infer.lpr_fallback():
+                log.warning("shared plate service unavailable; waiting for it")
+                return []
         ih, iw = img_bgr.shape[:2]
         out = []
         with self._lock:
@@ -312,11 +319,18 @@ class Enricher:
         aren't matched against the gallery."""
         if not self.face or img_bgr is None:
             return []
-        if remote_infer.face_healthy():
-            try:
-                return self._faces_remote(img_bgr, person_coords)
-            except Exception:
-                log.warning("shared face service failed; using local models", exc_info=True)
+        if remote_infer.face_enabled():
+            if remote_infer.face_healthy():
+                try:
+                    return self._faces_remote(img_bgr, person_coords)
+                except Exception:
+                    if not remote_infer.face_fallback():
+                        log.warning("shared face service failed; waiting for it", exc_info=True)
+                        return []
+                    log.warning("shared face service failed; using local models", exc_info=True)
+            elif not remote_infer.face_fallback():
+                log.warning("shared face service unavailable; waiting for it")
+                return []
         ih, iw = img_bgr.shape[:2]
         out = []
         with self._lock:

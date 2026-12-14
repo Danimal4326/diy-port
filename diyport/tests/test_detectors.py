@@ -332,6 +332,25 @@ class TestSharedDetector(unittest.TestCase):
             modeld.send(("url", "http://local:8090"), np.zeros((2, 2, 3), np.uint8))
         self.assertEqual(post.call_args.kwargs["token"], "")
 
+    def test_remote_detector_waits_without_local_fallback(self):
+        with mock.patch.dict(os.environ, {"AIPORT_MODELD_URL": "http://remote:8090"}), \
+                mock.patch.object(modeld, "remote_url", return_value="http://remote:8090"), \
+                mock.patch.object(modeld, "send", side_effect=OSError("unavailable")), \
+                mock.patch.object(detectors, "resolve_local",
+                                  side_effect=AssertionError("local detector loaded")):
+            det = RemoteDetector()
+            self.assertEqual(det.detect(np.zeros((4, 4, 3), np.uint8)), [])
+
+    def test_remote_detector_local_fallback_is_explicit(self):
+        with mock.patch.dict(os.environ, {"AIPORT_MODELD_URL": "http://remote:8090",
+                                          "AIPORT_MODELD_FALLBACK": "local"}), \
+                mock.patch.object(modeld, "remote_url", return_value="http://remote:8090"), \
+                mock.patch.object(modeld, "send", side_effect=OSError("unavailable")), \
+                mock.patch.object(detectors, "resolve_local",
+                                  return_value=lambda path: self._local()):
+            det = RemoteDetector()
+            self.assertEqual(det.detect(np.zeros((4, 4, 3), np.uint8))[0]["label"], "local")
+
     def test_remote_detector_sends_the_remote_token(self):
         with mock.patch.object(modeld, "remote_token", return_value="secret"), \
                 mock.patch.object(modeld, "send") as send:

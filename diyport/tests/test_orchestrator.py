@@ -255,7 +255,7 @@ class TestClientConfig(unittest.TestCase):
             def read(self, _n):
                 return json.dumps({
                     "schema": "diy.enroll/v1",
-                    "report_endpoint": "http://192.0.2.10:8099/api/v1/report",
+                    "report_endpoint": "https://192.0.2.10:8099/api/v1/report",
                     "report_key": "diyo_report",
                     "control_key": "diyo_control",
                     "interval_seconds": 15,
@@ -268,7 +268,7 @@ class TestClientConfig(unittest.TestCase):
             return Response()
 
         enrolled = client.post_enroll(
-            "http://10.10.100.210:8099/api/v1/report", "diyoe_test_token",
+            "https://192.0.2.10:8099/api/v1/report", "diyoe_test_token",
             urlopen=fake_urlopen)
         self.assertEqual(seen["body"], {"token": "diyoe_test_token"})
         self.assertEqual(enrolled["report_key"], "diyo_report")

@@ -36,7 +36,10 @@ decodes for a shared or remote detector; it defaults to 640 and the daemon does
 its own letterboxing.
 
 Enrichment: `AIPORT_VEHICLE_ATTRS`, `AIPORT_LPR`, `AIPORT_FACE`,
-`AIPORT_FACES_DIR`, `AIPORT_FACES_SEEN_DIR`.
+`AIPORT_FACES_DIR`, `AIPORT_FACES_SEEN_DIR`. Set `AIPORT_FACE_MODE=remote`
+and/or `AIPORT_LPR_MODE=remote` to use the shared `/faces` and `/lpr`
+endpoints; `AIPORT_FACE_MODELD_URL`/`AIPORT_LPR_MODELD_URL` default to
+`AIPORT_MODELD_URL`, and their tokens default to `AIPORT_MODELD_TOKEN`.
 
 Host and operations: `AIPORT_HOST_STATS`, `AIPORT_STREAM_STALL_S`,
 `AIPORT_RTSP_TIMEOUT_S`, `AIPORT_ADVERTISE_IP`, `AIPORT_CAMERA_CLOCK`,

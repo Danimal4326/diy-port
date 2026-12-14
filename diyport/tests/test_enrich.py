@@ -341,6 +341,39 @@ class TestFaceDrop(unittest.TestCase):
 _SAMPLES = os.environ.get("AIPORT_ENRICH_SAMPLES")
 
 
+class TestRemoteInference(unittest.TestCase):
+    def test_remote_faces_use_the_shared_embedding(self):
+        from unittest import mock
+        from diyport.detect import remote_infer
+        found = [{"box": [10, 10, 60, 60], "score": 0.9,
+                  "embedding": [7.0] + [0.0] * 127, "sharpness": 100.0,
+                  "landmarks": [0.0] * 10}]
+        e = enrich.Enricher(faces_dir=None)
+        e.face = True
+        with mock.patch.dict(os.environ, {"AIPORT_FACE_MODE": "remote",
+                                          "AIPORT_FACE_MODELD_URL": "http://inference:8090"}), \
+                mock.patch.object(remote_infer, "face_healthy", return_value=True), \
+                mock.patch.object(remote_infer, "faces", return_value=found):
+            out = e.faces(_solid((0, 0, 0), 100), [[0, 0, 1000, 1000]])
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0]["embedding"][0], 7.0)
+
+    def test_remote_plates_use_the_shared_reader(self):
+        from unittest import mock
+        from diyport.detect import remote_infer
+        plate = {"text": "ABC123", "confidence": 0.9, "detection_confidence": 0.91,
+                 "ocr_confidence": 0.95, "box": [10, 10, 100, 40]}
+        e = enrich.Enricher()
+        e.lpr = True
+        with mock.patch.dict(os.environ, {"AIPORT_LPR_MODE": "remote",
+                                          "AIPORT_LPR_MODELD_URL": "http://inference:8090"}), \
+                mock.patch.object(remote_infer, "lpr_healthy", return_value=True), \
+                mock.patch.object(remote_infer, "plates", return_value=[plate]):
+            out = e.plates(_solid((0, 0, 0), 100), [[0, 0, 1000, 1000]])
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0]["text"], "ABC123")
+
+
 class TestModelRetry(unittest.TestCase):
     def test_plate_load_failure_retries_next_call(self):
         from unittest import mock

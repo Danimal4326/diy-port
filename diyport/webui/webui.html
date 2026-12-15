@@ -406,10 +406,14 @@ const state = {
   stats: null,
   targets: [],
   selected: "",
+  missingInstance: "",
   tab: (location.hash || "#activity").slice(1),
   filter: "all",
-  edits: {},
-  dirty: false,
+  moduleEdits: {},
+  systemEdits: {},
+  moduleDirty: false,
+  systemDirty: false,
+  orchDirty: false,
   token: (() => { try { return sessionStorage.getItem("diy-port-ui-token") || ""; } catch (e) { return ""; } })(),
   coreEls: [],
   instancesMsgTimer: null,
@@ -467,6 +471,68 @@ function toast(id, text, cls) {
   if (!el) return;
   el.textContent = text || "";
   el.className = "msg " + (cls || "");
+}
+
+const ORCH_IDS = new Set(["endpoint", "interval", "ca", "report_key", "control_key",
+                          "clear_control_key", "adopt_token"]);
+
+function editScope(el) {
+  if (el.closest("#system-settings")) return "system";
+  if (el.closest("#mods")) return "module";
+  return "";
+}
+
+function editsFor(scope) {
+  return state[scope + "Edits"] || {};
+}
+
+function hasPendingEdits() {
+  return state.moduleDirty || state.systemDirty || state.orchDirty;
+}
+
+function clearEdits() {
+  state.moduleEdits = {};
+  state.systemEdits = {};
+  state.moduleDirty = false;
+  state.systemDirty = false;
+  state.orchDirty = false;
+}
+
+function clearOrchestratorDrafts() {
+  for (const id of ["endpoint", "interval", "ca", "report_key", "control_key", "adopt_token"]) {
+    const el = $(id);
+    if (el) el.value = "";
+  }
+  const clear = $("clear_control_key");
+  if (clear) clear.checked = false;
+  state.orchDirty = false;
+  toast("save-msg", "");
+}
+
+function clearStatusViews() {
+  for (const id of ["mods", "system-settings", "services", "model-rows", "feed",
+                    "counters", "cores"]) {
+    const el = $(id);
+    if (el) el.innerHTML = "";
+  }
+  state.coreEls = [];
+  set("mod-count", "");
+  set("feed-source", "");
+}
+
+function clearInstanceSelection() {
+  state.selected = "";
+  state.missingInstance = "";
+  state.status = null;
+  clearEdits();
+  clearOrchestratorDrafts();
+  clearStatusViews();
+  toast("mod-msg", "");
+  toast("sys-msg", "");
+  toast("model-msg", "");
+  $("logs-panel").hidden = true;
+  set("logs-source", "");
+  $("logs").textContent = "";
 }
 async function api(path, opts) {
   const headers = Object.assign({"Content-Type": "application/json"}, (opts && opts.headers) || {});
@@ -746,16 +812,22 @@ function renderServices() {
   set("orch-source", orch.source || "");
 }
 
-function field(spec) {
+function field(spec, scope) {
   const id = "f-" + spec.key;
-  const value = spec.secret ? "" : (spec.value || "");
+  const edits = editsFor(scope);
+  const edited = Object.prototype.hasOwnProperty.call(edits, spec.key);
+  const value = edited ? edits[spec.key] : (spec.secret ? "" : (spec.value || ""));
   let control;
   if (spec.kind === "bool") {
+    const checked = edited ? value === "1" || value === true : !!spec.set;
     control = '<div class="switch"><input type="checkbox" id="' + id + '" data-key="' + esc(spec.key) +
-      '" data-kind="bool"' + (spec.set ? " checked" : "") + '><span></span></div>';
+      '" data-kind="bool"' + (checked ? " checked" : "") + '><span></span></div>';
   } else if (spec.kind === "select") {
+    const current = edited ? String(value) : String(spec.value);
+    const choices = spec.choices.slice();
+    if (current && !choices.includes(current)) choices.unshift(current);
     control = '<select id="' + id + '" data-key="' + esc(spec.key) + '" data-kind="select">' +
-      spec.choices.map((c) => '<option' + (String(spec.value) === c ? " selected" : "") + '>' +
+      choices.map((c) => '<option' + (current === c ? " selected" : "") + '>' +
         esc(c) + '</option>').join("") + '</select>';
   } else {
     const type = spec.secret ? "password" : (spec.kind === "int" || spec.kind === "float" ? "number" : "text");
@@ -782,23 +854,30 @@ function enableControl(m) {
   if (e.control === "none") {
     return '<span class="pill plain">always on</span>';
   }
+  const edits = editsFor("module");
+  const edited = Object.prototype.hasOwnProperty.call(edits, e.key);
+  const value = edited ? edits[e.key] : e.value;
   if (e.control === "select") {
+    const current = edited ? String(value) : String(e.value);
+    const choices = (e.choices || []).slice();
+    if (current && !choices.includes(current)) choices.unshift(current);
     return '<select data-key="' + esc(e.key) + '" data-kind="select" style="width:auto">' +
-      (e.choices || []).map((c) => '<option' + (String(e.value) === c ? " selected" : "") + '>' +
+      choices.map((c) => '<option' + (current === c ? " selected" : "") + '>' +
         esc(c) + '</option>').join("") + '</select>';
   }
   if (e.kind === "path") {
-    return '<span class="pill ' + (m.on ? "ok" : "plain") + '">' +
-      (m.on ? "on" : "set a model path") + '</span>';
+    const active = edited ? String(value || "") !== "" && String(value) !== "0" : m.on;
+    return '<span class="pill ' + (active ? "ok" : "plain") + '">' +
+      (active ? "on" : "set a model path") + '</span>';
   }
+  const checked = edited ? value === "1" || value === true : m.on;
   return '<div class="switch"><input type="checkbox" data-key="' + esc(e.key) +
-    '" data-kind="bool" data-enable="1"' + (m.on ? " checked" : "") + '><span></span></div>';
+    '" data-kind="bool" data-enable="1"' + (checked ? " checked" : "") + '><span></span></div>';
 }
 
-function renderModules() {
-  if (state.dirty) return;
+function renderModules(force) {
   const active = document.activeElement;
-  if (active && active.closest && active.closest("#mods")) return;
+  if (!force && active && active.closest && active.closest("#mods")) return;
   const modules = (state.status && state.status.modules) || [];
   const shown = modules.filter((m) => state.filter === "all" || (state.filter === "on" ? m.on : !m.on));
   set("mod-count", modules.filter((m) => m.on).length + " of " + modules.length + " on");
@@ -809,7 +888,7 @@ function renderModules() {
     '<div class="module-meta"><span><b>Runs</b> ' + esc(m.runs) + '</span><span><b>Needs</b> ' +
     esc(m.needs) + '</span><span><b>Ready</b> ' + (m.ready ? "yes" : "no") + '</span></div>' +
     (m.build_note ? '<p class="hint">' + esc(m.build_note) + '</p>' : "") +
-    m.settings.map(field).join("") + '</article>'
+    m.settings.map((s) => field(s, "module")).join("") + '</article>'
   ).join("") || '<p class="muted">no modules in this filter</p>';
 }
 
@@ -842,19 +921,21 @@ function renderSettings() {
   const system = s.system || [];
   const active = document.activeElement;
   const systemBox = $("system-settings");
-  if (!(active && active.closest && active.closest("#system-settings")) &&
-      (!state.dirty || systemBox.children.length === 0)) {
-    systemBox.innerHTML = system.map(field).join("");
+  if (!(active && active.closest && active.closest("#system-settings"))) {
+    systemBox.innerHTML = system.map((s) => field(s, "system")).join("");
   }
   const orch = s.orchestrator || {};
-  if (document.activeElement !== $("endpoint")) $("endpoint").value = orch.endpoint || "";
-  if (document.activeElement !== $("interval")) $("interval").value = orch.interval || 30;
-  if (document.activeElement !== $("ca")) $("ca").value = orch.ca || "";
+  if (!state.orchDirty) {
+    if (document.activeElement !== $("endpoint")) $("endpoint").value = orch.endpoint || "";
+    if (document.activeElement !== $("interval")) $("interval").value = orch.interval || 30;
+    if (document.activeElement !== $("ca")) $("ca").value = orch.ca || "";
+  }
   $("report_key").placeholder = orch.report_key_set ? "configured; leave blank to keep" : "diyo_<id>_<secret>";
   $("control_key").placeholder = orch.control_key_set ? "configured; leave blank to keep" : "optional";
-  $("clear_control_key").disabled = !orch.control_key_set;
+  const clearKey = $("clear_control_key");
+  clearKey.disabled = !orch.control_key_set;
+  if (!orch.control_key_set) clearKey.checked = false;
   if ($("ui_token") && !$("ui_token").value && state.token) $("ui_token").value = state.token;
-  set("save-msg", orch.report_key_set ? "report key saved" : "");
   const last = orch.last || {};
   const bits = [];
   bits.push(orch.source ? "source " + orch.source : "no saved config");
@@ -881,17 +962,31 @@ async function loadTargets() {
     state.targets = Array.isArray(list) ? list : [];
     const names = state.targets.map((t) => t.name);
     const sel = $("instance-select");
+    let staleSelection = false;
+    if (state.selected && !names.includes(state.selected)) {
+      if (!names.length) {
+        clearInstanceSelection();
+      } else if (state.missingInstance === state.selected) {
+        staleSelection = true;
+      } else if (!(await selectInstance(names[0], false))) {
+        state.missingInstance = state.selected;
+        staleSelection = true;
+      }
+    } else {
+      state.missingInstance = "";
+      if (!state.selected && names.length) await selectInstance(names[0], false);
+    }
     if (sel) {
-      const key = names.join("\n");
+      const key = names.join("\n") + (staleSelection ? "\nunavailable:" + state.selected : "");
       if (sel.dataset.key !== key) {
-        sel.innerHTML = names.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
+        sel.innerHTML = names.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join("") +
+          (staleSelection ? `<option value="${esc(state.selected)}">${esc(state.selected)} (unavailable)</option>` : "");
         sel.dataset.key = key;
       }
       sel.disabled = !names.length;
-      if (!names.includes(state.selected)) state.selected = names.length ? names[0] : "";
       if (state.selected && sel.value !== state.selected) sel.value = state.selected;
     }
-    await loadStatus();
+    if (!staleSelection) await loadStatus();
   } catch (e) {
     pill("runtime-pill", "status unavailable", "bad");
   }
@@ -911,21 +1006,35 @@ async function loadStatus() {
   }
 }
 
-async function selectInstance(name) {
+async function selectInstance(name, reload = true) {
+  if (name === state.selected) return true;
+  if (hasPendingEdits() && !confirm("Discard unsaved changes for " + state.selected + "?")) {
+    return false;
+  }
   state.selected = name;
-  state.dirty = false;
-  state.edits = {};
-  await loadStatus();
+  state.missingInstance = "";
+  clearEdits();
+  state.status = null;
+  clearOrchestratorDrafts();
+  clearStatusViews();
+  toast("mod-msg", "");
+  toast("sys-msg", "");
+  toast("model-msg", "");
+  $("logs-panel").hidden = true;
+  set("logs-source", "");
+  $("logs").textContent = "";
+  if (reload) await loadStatus();
+  return true;
 }
 
-function collectEdits() {
+function collectEdits(scope) {
   const out = {};
-  for (const [key, value] of Object.entries(state.edits)) out[key] = value;
+  for (const [key, value] of Object.entries(editsFor(scope))) out[key] = value;
   return out;
 }
 
-async function saveEdits(restart, msgId) {
-  const values = collectEdits();
+async function saveEdits(restart, msgId, scope) {
+  const values = collectEdits(scope);
   if (!Object.keys(values).length && !restart) {
     toast(msgId, "nothing changed", "");
     return;
@@ -934,8 +1043,8 @@ async function saveEdits(restart, msgId) {
     const out = await api("/api/env", {method: "POST", body: JSON.stringify({
       instance: state.selected, values, restart: !!restart,
     })});
-    state.edits = {};
-    state.dirty = false;
+    state[scope + "Edits"] = {};
+    state[scope + "Dirty"] = false;
     toast(msgId, "saved " + (out.changed || []).length + " setting(s)" +
       (out.backup ? "; backup kept" : "") + (out.restart ? "; " + out.restart.message : ""), "ok");
     if (out.restart && out.restart.scheduled) {
@@ -1019,6 +1128,8 @@ async function saveOrchestrator(clear) {
       toast("save-msg", clear ? "cleared" : "saved; the reporter picks it up on its next cycle", "ok");
       $("report_key").value = "";
       $("control_key").value = "";
+      $("clear_control_key").checked = false;
+      state.orchDirty = false;
       await loadStatus();
     }
   } catch (e) {
@@ -1043,6 +1154,8 @@ async function adoptOrchestrator() {
     $("adopt_token").value = "";
     $("report_key").value = "";
     $("control_key").value = "";
+    $("clear_control_key").checked = false;
+    state.orchDirty = false;
     toast("save-msg", "token redeemed; the reporter will use the stored keys", "ok");
     await loadStatus();
   } catch (e) {
@@ -1105,25 +1218,23 @@ function showInstancesMsg(msg, ok) {
   if (msg && ok) state.instancesMsgTimer = setTimeout(() => showInstancesMsg(""), 4000);
 }
 
-document.addEventListener("input", (event) => {
-  const el = event.target;
-  if (!el.dataset || !el.dataset.key) return;
-  let value = el.type === "checkbox" ? el.checked : el.value;
-  if (el.type === "checkbox" && el.dataset.kind === "bool") value = el.checked ? "1" : "0";
-  state.edits[el.dataset.key] = value;
-  state.dirty = true;
-});
+function noteDraft(el) {
+  const scope = editScope(el);
+  if (scope && el.dataset && el.dataset.key) {
+    let value = el.type === "checkbox" ? (el.checked ? "1" : "0") : el.value;
+    state[scope + "Edits"][el.dataset.key] = value;
+    state[scope + "Dirty"] = true;
+    return;
+  }
+  if (ORCH_IDS.has(el.id)) state.orchDirty = true;
+}
 
-document.addEventListener("change", (event) => {
-  const el = event.target;
-  if (!el.dataset || !el.dataset.key) return;
-  let value = el.type === "checkbox" ? (el.checked ? "1" : "0") : el.value;
-  state.edits[el.dataset.key] = value;
-  state.dirty = true;
-});
+document.addEventListener("input", (event) => noteDraft(event.target));
+document.addEventListener("change", (event) => noteDraft(event.target));
 
-$("instance-select").addEventListener("change", () => {
-  selectInstance($("instance-select").value);
+$("instance-select").addEventListener("change", async () => {
+  const wanted = $("instance-select").value;
+  if (!(await selectInstance(wanted))) $("instance-select").value = state.selected;
 });
 
 document.addEventListener("click", async (event) => {
@@ -1146,21 +1257,25 @@ document.addEventListener("click", async (event) => {
     if (card) setTimeout(() => card.scrollIntoView({block: "center"}), 60);
     return;
   }
-  if (act === "save-models") { await saveEdits(false, "model-msg"); return; }
-  if (act === "save-system") { await saveEdits(false, "sys-msg"); return; }
+  if (act === "save-models") { await saveEdits(false, "model-msg", "module"); return; }
+  if (act === "save-system") { await saveEdits(false, "sys-msg", "system"); return; }
   if (el.dataset.filter) {
     state.filter = el.dataset.filter;
     for (const b of document.querySelectorAll("[data-filter]")) {
       b.setAttribute("aria-pressed", b === el ? "true" : "false");
     }
-    state.dirty = false;
-    state.edits = {};
-    renderModules();
+    renderModules(true);
     return;
   }
-  if (el.id === "btn-save") { await saveEdits(false, "mod-msg"); return; }
-  if (el.id === "btn-apply") { await saveEdits(true, "mod-msg"); return; }
-  if (el.id === "btn-discard") { state.edits = {}; state.dirty = false; toast("mod-msg", "discarded", ""); render(); return; }
+  if (el.id === "btn-save") { await saveEdits(false, "mod-msg", "module"); return; }
+  if (el.id === "btn-apply") { await saveEdits(true, "mod-msg", "module"); return; }
+  if (el.id === "btn-discard") {
+    state.moduleEdits = {};
+    state.moduleDirty = false;
+    toast("mod-msg", "discarded", "");
+    render();
+    return;
+  }
   if (el.id === "btn-orch-adopt") { await adoptOrchestrator(); return; }
   if (el.id === "btn-orch") { await saveOrchestrator(false); return; }
   if (el.id === "btn-orch-clear") { await saveOrchestrator(true); return; }

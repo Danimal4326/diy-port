@@ -473,6 +473,16 @@ class TestConsoleHTTP(unittest.TestCase):
         self.assertEqual(code, 400)
         self.assertIn("unknown", data["error"])
 
+    def test_env_restart_without_changes_restarts(self):
+        with mock.patch.object(sysinfo_server.targets, "restart", return_value={
+                "ok": True, "scheduled": False, "message": "restarted"}) as restart:
+            code, data = self._post("/api/env", {
+                "instance": "main", "values": {}, "restart": True})
+        self.assertEqual(code, 200)
+        restart.assert_called_once_with(self.d, instance="main", unit=None)
+        self.assertEqual(data["changed"], [])
+        self.assertEqual(data["restart"]["message"], "restarted")
+
     def test_restart(self):
         with mock.patch.object(sysinfo_server.targets, "restart", return_value={
                 "ok": True, "scheduled": False, "message": "saved"}):

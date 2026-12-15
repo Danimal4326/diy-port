@@ -926,7 +926,7 @@ function collectEdits() {
 
 async function saveEdits(restart, msgId) {
   const values = collectEdits();
-  if (!Object.keys(values).length) {
+  if (!Object.keys(values).length && !restart) {
     toast(msgId, "nothing changed", "");
     return;
   }

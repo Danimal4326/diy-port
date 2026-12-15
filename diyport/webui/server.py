@@ -884,7 +884,7 @@ class Handler(BaseHTTPRequestHandler):
                         values = {}
                     changed, backup = envfile.write(target["env_file"], values)
                     out = {"ok": True, "changed": changed, "backup": backup}
-                    if payload.get("restart") and changed:
+                    if payload.get("restart"):
                         out["restart"] = targets.restart(state_dir, instance=name, unit=unit)
                     self._send_json(out)
                     return

@@ -123,6 +123,18 @@ class TestBackendRuntime(unittest.TestCase):
         self.assertTrue(info["lpr"]["ready"])
 
 
+class TestWebUICopy(unittest.TestCase):
+    def test_models_view_explains_fixed_port_face_and_lpr_paths(self):
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                            "webui", "webui.html")
+        with open(path, encoding="utf-8") as f:
+            html = f.read()
+        self.assertIn("Port-local face and LPR model paths are fixed", html)
+        self.assertIn("not configurable", html)
+        self.assertIn("only the local object detector path is configurable", html)
+        self.assertNotIn("<h2>Add a model</h2>", html)
+
+
 class TestStats(unittest.TestCase):
     def test_storage_uses_total_minus_available(self):
         st = type("Stat", (), {"f_frsize": 4096, "f_blocks": 100,

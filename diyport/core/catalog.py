@@ -368,6 +368,8 @@ def _ready(module, values):
         backend = str(values.get("AIPORT_DETECTOR") or "auto").strip().lower()
         if backend == "none":
             return False
+        if backend in ("shared", "remote"):
+            return True  # the shared daemon owns the model; runtime probes refine this
         model = str(values.get("AIPORT_MODEL_PATH") or "").strip()
         return backend == "auto" or bool(model) or backend in ("rknn", "edgetpu", "openvino",
                                                                "cpu")

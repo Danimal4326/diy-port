@@ -34,6 +34,95 @@ class TestBindDefault(unittest.TestCase):
                          ("0.0.0.0", 9000))
 
 
+class TestBackendRuntime(unittest.TestCase):
+    def test_remote_detector_uses_shared_readiness(self):
+        with mock.patch.object(sysinfo_server, "_http_health", return_value=True):
+            info = sysinfo_server._backend_runtime({
+                "AIPORT_DETECTOR": "remote",
+                "AIPORT_MODELD_URL": "http://shared.example:8092",
+            })["detector"]
+        self.assertEqual(info["label"], "Remote inference")
+        self.assertEqual(info["state"], "ready")
+        self.assertTrue(info["ready"])
+        with mock.patch.object(sysinfo_server, "_http_health", return_value=False):
+            info = sysinfo_server._backend_runtime({
+                "AIPORT_DETECTOR": "remote",
+                "AIPORT_MODELD_URL": "http://shared.example:8092",
+            })["detector"]
+        self.assertEqual(info["state"], "waiting")
+        self.assertFalse(info["ready"])
+        self.assertNotIn("needs model", info["state"])
+
+    def test_remote_detector_without_url_reports_needs_url(self):
+        info = sysinfo_server._backend_runtime({"AIPORT_DETECTOR": "remote"})["detector"]
+        self.assertEqual(info["state"], "needs url")
+        self.assertFalse(info["ready"])
+        self.assertIn("URL", info["reason"])
+
+    def test_local_detector_checks_runtime_and_model_file(self):
+        with tempfile.TemporaryDirectory() as models:
+            path = os.path.join(models, "detector.onnx")
+            open(path, "wb").close()
+            with mock.patch("diyport.detect.detectors.CpuDetector.available",
+                            return_value=(True, "")):
+                info = sysinfo_server._backend_runtime({
+                    "AIPORT_DETECTOR": "cpu", "AIPORT_MODEL_PATH": path})["detector"]
+            self.assertEqual(info["state"], "ready")
+            self.assertTrue(info["ready"])
+            with mock.patch("diyport.detect.detectors.CpuDetector.available",
+                            return_value=(False, "onnxruntime not installed")):
+                missing = sysinfo_server._backend_runtime({
+                    "AIPORT_DETECTOR": "cpu",
+                    "AIPORT_MODEL_PATH": os.path.join(models, "missing.onnx")})["detector"]
+            self.assertEqual(missing["state"], "needs model")
+            self.assertIn("runtime", missing["reason"])
+
+    def test_auto_detector_uses_real_resolver(self):
+        with mock.patch("diyport.detect.detectors.resolve",
+                        side_effect=RuntimeError("no detector backend available")):
+            info = sysinfo_server._backend_runtime({"AIPORT_DETECTOR": "auto"})["detector"]
+        self.assertFalse(info["ready"])
+        self.assertEqual(info["state"], "needs model")
+        cpu = type("FakeCpu", (), {"NAME": "cpu", "DEFAULT_MODEL": "/models/model.onnx"})
+        with mock.patch("diyport.detect.detectors.resolve", return_value=cpu) as resolve:
+            info = sysinfo_server._backend_runtime({"AIPORT_DETECTOR": "auto"})["detector"]
+        self.assertTrue(info["ready"])
+        self.assertIn("CPU", info["label"])
+        resolve.assert_called_once_with("auto", None)
+        shared = type("FakeShared", (), {"NAME": "shared", "DEFAULT_MODEL": ""})
+        with mock.patch("diyport.detect.detectors.resolve", return_value=shared):
+            info = sysinfo_server._backend_runtime({"AIPORT_DETECTOR": "auto"})["detector"]
+        self.assertTrue(info["ready"])
+        self.assertEqual(info["label"], "Auto (shared)")
+
+    def test_health_rejects_a_different_service(self):
+        class Resp:
+            def __init__(self, body):
+                self.body = json.dumps(body).encode()
+            def read(self):
+                return self.body
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+        with mock.patch.object(sysinfo_server.urlrequest, "urlopen",
+                               return_value=Resp({"ok": True, "service": "other", "api": 1})):
+            self.assertFalse(sysinfo_server._http_health("http://daemon"))
+        with mock.patch.object(sysinfo_server.urlrequest, "urlopen",
+                               return_value=Resp({"ok": True, "service": "diy-inference", "api": 1})):
+            self.assertTrue(sysinfo_server._http_health("http://daemon"))
+
+    def test_remote_face_and_lpr_use_shared_readiness(self):
+        with mock.patch.object(sysinfo_server, "_http_health", return_value=True):
+            info = sysinfo_server._backend_runtime({
+                "AIPORT_FACE_MODE": "remote", "AIPORT_LPR_MODE": "remote",
+                "AIPORT_MODELD_URL": "http://shared.example:8092",
+            })
+        self.assertEqual(info["faces"]["label"], "Shared inference")
+        self.assertTrue(info["faces"]["ready"])
+        self.assertTrue(info["lpr"]["ready"])
+
+
 class TestStats(unittest.TestCase):
     def test_storage_uses_total_minus_available(self):
         st = type("Stat", (), {"f_frsize": 4096, "f_blocks": 100,

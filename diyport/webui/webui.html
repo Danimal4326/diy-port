@@ -318,7 +318,7 @@ pre.logs { background: var(--panel-2); border: 1px solid var(--line); border-rad
 
   <section class="tabview" id="view-models" hidden>
     <section class="panel">
-      <div class="panel-head"><h2>Model and device per feature</h2><span class="right">paths are checked, not loaded</span></div>
+      <div class="panel-head"><h2>Model and device per feature</h2><span class="right">effective backend and configured settings</span></div>
       <table>
         <thead><tr><th>Feature</th><th>Runs on</th><th>Model / device</th><th>State</th></tr></thead>
         <tbody id="model-rows"><tr><td colspan="4" class="muted">loading</td></tr></tbody>
@@ -897,13 +897,29 @@ function renderModels() {
   if (!s) return;
   const modules = s.modules || [];
   $("model-rows").innerHTML = modules.map((m) => {
-    const keys = m.settings.filter((x) => /MODEL|DEVICE|DIR|PATH|PROVIDER|UNITS|CACHE/.test(x.key) && !x.secret);
+    const backend = m.backend || {};
+    const settings = (m.settings || []).slice();
+    if (m.enable && m.enable.key) {
+      settings.push({key: m.enable.key, value: m.enable.value,
+                     set: !!String(m.enable.value || "").trim()});
+    }
+    const keys = settings.filter((x) =>
+      /MODEL|DEVICE|DIR|PATH|PROVIDER|UNITS|CACHE|MODE|FALLBACK|DETECTOR/.test(x.key) && !x.secret);
     const cells = keys.map((x) => '<div class="mono code">' + esc(x.key) + ' = ' +
       (x.set ? esc(x.value) : "not set") + '</div>').join("");
-    return '<tr><td><b>' + esc(m.name) + '</b></td><td>' + esc(m.runs) + '</td><td>' +
+    const stateText = backend.state || (m.on ? (m.ready ? "ready" : "needs model") : "off");
+    const stateLabel = ({ready: "ready", waiting: "waiting for shared",
+                         "needs url": "URL not set", "needs model": "needs model",
+                         off: "off"})[stateText] || stateText;
+    const badge = stateText === "ready" ? "ok" : stateText === "off" ? "plain" : "warn";
+    const backendCell = backend.label
+      ? '<b>' + esc(backend.label) + '</b>' +
+        (backend.detail ? '<div class="mono code">' + esc(backend.detail) + '</div>' : "") +
+        (backend.reason ? '<div class="hint">' + esc(backend.reason) + '</div>' : "")
+      : esc(m.runs);
+    return '<tr><td><b>' + esc(m.name) + '</b></td><td>' + backendCell + '</td><td>' +
       (cells || '<span class="muted">default</span>') + '</td><td><span class="pill ' +
-      (m.on ? (m.ready ? "ok" : "warn") : "plain") + '">' +
-      (m.on ? (m.ready ? "ready" : "needs model") : "off") + '</span> ' +
+      badge + '">' + esc(stateLabel) + '</span> ' +
       '<button class="small" type="button" data-act="open-module" data-module="' +
       esc(m.id) + '">Open</button></td></tr>';
   }).join("") || '<tr><td colspan="4" class="muted">no modules</td></tr>';

@@ -163,6 +163,8 @@ pre.logs { background: var(--panel-2); border: 1px solid var(--line); border-rad
 .dot.down { background: var(--bad); }
 .dropzone { border: 1px dashed var(--line); border-radius: 10px; padding: 14px; color: var(--dim); font-size: 12px; }
 .tabview[hidden] { display: none; }
+.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 @media (max-width: 950px) {
   .grid, .two, .form-grid, .modules, .counter-list { grid-template-columns: 1fr; }
@@ -202,7 +204,7 @@ pre.logs { background: var(--panel-2); border: 1px solid var(--line); border-rad
   </nav>
 
   <section class="tabview" id="view-activity" aria-labelledby="h-activity">
-    <h1 class="sr-only" id="h-activity" hidden>Activity</h1>
+    <h1 class="sr-only" id="h-activity">Activity</h1>
     <section class="grid">
       <div class="card"><div class="k">CPU</div><div class="v" id="cpu">—</div><div class="s" id="cpu-sub"></div></div>
       <div class="card"><div class="k">GPU</div><div class="v" id="gpu">—</div><div class="s" id="gpu-sub"></div></div>
@@ -225,10 +227,12 @@ pre.logs { background: var(--panel-2); border: 1px solid var(--line); border-rad
       <div>
         <section class="panel">
           <div class="panel-head"><h2>Last task, by stage</h2><span class="right">average of recorded events</span></div>
-          <table>
+          <div class="table-wrap">
+<table>
             <thead><tr><th>Stage</th><th class="num">Average</th></tr></thead>
             <tbody id="stages"><tr><td colspan="2" class="muted">no stage data</td></tr></tbody>
           </table>
+          </div>
         </section>
         <section class="panel">
           <div class="panel-head"><h2>Adoption</h2></div>
@@ -247,10 +251,12 @@ pre.logs { background: var(--panel-2); border: 1px solid var(--line); border-rad
     <section class="panel">
       <div class="panel-head"><h2>Cameras</h2><span class="right" id="cameras-sub"></span></div>
       <p class="hint" id="camera-totals"></p>
-      <table>
+      <div class="table-wrap">
+<table>
         <thead id="cameras-head"></thead>
         <tbody id="cameras"><tr><td colspan="9" class="muted">no camera data</td></tr></tbody>
       </table>
+      </div>
     </section>
 
     <section class="panel">
@@ -269,20 +275,25 @@ pre.logs { background: var(--panel-2); border: 1px solid var(--line); border-rad
         <button type="button" id="create-btn">+ New instance</button>
         <span class="hint" id="instances-msg"></span>
       </div>
-      <table style="margin-top:12px">
+      <div class="table-wrap">
+<table style="margin-top:12px">
         <thead><tr><th></th><th>Name</th><th>MAC</th><th>IP</th><th>Created</th><th></th></tr></thead>
         <tbody id="instances-body"><tr class="empty-row"><td colspan="6">no managed instances</td></tr></tbody>
       </table>
+      </div>
     </section>
   </section>
 
-  <section class="tabview" id="view-services" hidden>
+  <section class="tabview" id="view-services" aria-labelledby="h-services" hidden>
+    <h1 class="sr-only" id="h-services">Services</h1>
     <section class="panel">
       <div class="panel-head"><h2>Processes and endpoints</h2><span class="right" id="target-note"></span></div>
-      <table>
+      <div class="table-wrap">
+<table>
         <thead><tr><th>Service</th><th>State</th><th>Detail</th><th class="num">Memory</th><th class="num">Uptime</th><th>Actions</th></tr></thead>
         <tbody id="services"><tr><td colspan="6" class="muted">loading</td></tr></tbody>
       </table>
+      </div>
       <div class="actions"><span class="msg" id="svc-msg"></span></div>
       <p class="hint" id="target-restart"></p>
     </section>
@@ -293,11 +304,12 @@ pre.logs { background: var(--panel-2); border: 1px solid var(--line); border-rad
     <section class="panel">
       <div class="panel-head"><h2>diy-orchestrator</h2><span class="right" id="orch-source"></span></div>
       <div class="status-line" id="orch-status">Loading…</div>
-      <p class="hint">Configure it in Settings. The reporter reloads that file on its next cycle.</p>
+      <p class="hint">Configure <code>orchestrator.json</code> in <a href="#settings">Settings</a>. The reporter reloads that file on its next cycle.</p>
     </section>
   </section>
 
-  <section class="tabview" id="view-modules" hidden>
+  <section class="tabview" id="view-modules" aria-labelledby="h-modules" hidden>
+    <h1 class="sr-only" id="h-modules">Modules</h1>
     <div class="panel-head" style="margin-bottom:14px">
       <div class="filters" role="group" aria-label="Filter modules">
         <button type="button" class="small" data-filter="all" aria-pressed="true">All</button>
@@ -316,13 +328,16 @@ pre.logs { background: var(--panel-2); border: 1px solid var(--line); border-rad
     <p class="hint">Saved values go to this instance's diyport.env. A restart is needed for the instance to read them; the web UI unit is separate.</p>
   </section>
 
-  <section class="tabview" id="view-models" hidden>
+  <section class="tabview" id="view-models" aria-labelledby="h-models" hidden>
+    <h1 class="sr-only" id="h-models">Models</h1>
     <section class="panel">
       <div class="panel-head"><h2>Model and device per feature</h2><span class="right">effective backend and configured settings</span></div>
-      <table>
+      <div class="table-wrap">
+<table>
         <thead><tr><th>Feature</th><th>Runs on</th><th>Model / device</th><th>State</th></tr></thead>
         <tbody id="model-rows"><tr><td colspan="4" class="muted">loading</td></tr></tbody>
       </table>
+      </div>
       <p class="hint">Change the local object detector path, devices and thresholds in Modules. Port-local face and LPR model paths are fixed and not configurable; Face and LPR use shared inference in remote or shared mode. This view reports what is configured now.</p>
       <div class="actions">
         <button type="button" data-act="test-path" data-value="AIPORT_MODEL_PATH">Test detector model path</button>
@@ -348,7 +363,8 @@ pre.logs { background: var(--panel-2); border: 1px solid var(--line); border-rad
     </section>
   </section>
 
-  <section class="tabview" id="view-settings" hidden>
+  <section class="tabview" id="view-settings" aria-labelledby="h-settings" hidden>
+    <h1 class="sr-only" id="h-settings">Settings</h1>
     <section class="panel">
       <div class="panel-head"><h2>System settings</h2><span class="right">diyport.env</span></div>
       <div class="form-grid" id="system-settings"></div>
@@ -861,7 +877,7 @@ function enableControl(m) {
     const current = edited ? String(value) : String(e.value);
     const choices = (e.choices || []).slice();
     if (current && !choices.includes(current)) choices.unshift(current);
-    return '<select data-key="' + esc(e.key) + '" data-kind="select" style="width:auto">' +
+    return '<select data-key="' + esc(e.key) + '" data-kind="select" aria-label="' + esc((m.name || m.id) + ' mode') + '" style="width:auto">' +
       choices.map((c) => '<option' + (current === c ? " selected" : "") + '>' +
         esc(c) + '</option>').join("") + '</select>';
   }
@@ -872,7 +888,7 @@ function enableControl(m) {
   }
   const checked = edited ? value === "1" || value === true : m.on;
   return '<div class="switch"><input type="checkbox" data-key="' + esc(e.key) +
-    '" data-kind="bool" data-enable="1"' + (checked ? " checked" : "") + '><span></span></div>';
+    '" data-kind="bool" data-enable="1" aria-label="' + esc('Enable ' + (m.name || m.id)) + '"' + (checked ? " checked" : "") + '><span></span></div>';
 }
 
 function renderModules(force) {
@@ -900,12 +916,12 @@ function renderModels() {
     const backend = m.backend || {};
     const settings = (m.settings || []).slice();
     if (m.enable && m.enable.key) {
-      settings.push({key: m.enable.key, value: m.enable.value,
-                     set: !!String(m.enable.value || "").trim()});
+      settings.push({key: m.enable.key, label: m.enable.label || m.enable.key,
+                     value: m.enable.value, set: !!String(m.enable.value || "").trim()});
     }
     const keys = settings.filter((x) =>
       /MODEL|DEVICE|DIR|PATH|PROVIDER|UNITS|CACHE|MODE|FALLBACK|DETECTOR/.test(x.key) && !x.secret);
-    const cells = keys.map((x) => '<div class="mono code">' + esc(x.key) + ' = ' +
+    const cells = keys.map((x) => '<div class="mono code" title="' + esc(x.key) + '">' + esc(x.label || x.key) + ' = ' +
       (x.set ? esc(x.value) : "not set") + '</div>').join("");
     const stateText = backend.state || (m.on ? (m.ready ? "ready" : "needs model") : "off");
     const stateLabel = ({ready: "ready", waiting: "waiting for shared",
@@ -927,7 +943,8 @@ function renderModels() {
   set("env-target", (t.label || "") + (t.instance ? " · " + t.instance : ""));
   set("env-path", t.env_file || "—");
   set("env-writable", t.env_writable ? "yes" : "no");
-  set("env-restart", t.restart || "—");
+  const restartLabels = {systemd: "systemd unit", manual: "manual restart", docker: "container restart", recreate: "container restart", launchd: "launchd service"};
+  set("env-restart", restartLabels[t.restart] || t.restart || "—");
   set("env-state", t.error || "");
 }
 
@@ -1273,7 +1290,6 @@ document.addEventListener("click", async (event) => {
     if (card) setTimeout(() => card.scrollIntoView({block: "center"}), 60);
     return;
   }
-  if (act === "save-models") { await saveEdits(false, "model-msg", "module"); return; }
   if (act === "save-system") { await saveEdits(false, "sys-msg", "system"); return; }
   if (el.dataset.filter) {
     state.filter = el.dataset.filter;

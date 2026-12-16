@@ -408,13 +408,16 @@ def describe_modules(values, exists=None):
                 "set": present,
                 "source": "env",
             })
+        enable = dict(module["enable"])
+        if enable.get("key") and not enable.get("label"):
+            enable["label"] = module["name"]
         row = {
             "id": module["id"], "name": module["name"], "what": module["what"],
             "code": module["code"], "runs": module["runs"], "needs": module["needs"],
             "build_note": module["build_note"], "settings": settings,
             "on": bool(on_by_id[module["id"]]),
             "ready": bool(_ready(module, values)),
-            "enable": dict(module["enable"]),
+            "enable": enable,
         }
         if module.get("follows"):
             row["follows"] = module["follows"]

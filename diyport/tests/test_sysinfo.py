@@ -134,6 +134,30 @@ class TestWebUICopy(unittest.TestCase):
         self.assertIn("only the local object detector path is configurable", html)
         self.assertNotIn("<h2>Add a model</h2>", html)
 
+    def test_models_accessibility_and_dead_control_cleanup(self):
+        import re
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                            "webui", "webui.html")
+        with open(path, encoding="utf-8") as f:
+            html = f.read()
+        self.assertNotIn('act === "save-models"', html)
+        self.assertEqual(len(re.findall(r'<div class="table-wrap">\s*<table\b', html)),
+                         html.count("<table"))
+        for view, ident in (("activity", "h-activity"), ("services", "h-services"),
+                            ("modules", "h-modules"), ("models", "h-models"),
+                            ("settings", "h-settings")):
+            self.assertRegex(html, rf'<section class="tabview" id="view-{view}"[^>]*aria-labelledby="{ident}"')
+            self.assertRegex(html, rf'<h1 class="sr-only" id="{ident}">')
+        self.assertNotIn('id="h-activity" hidden', html)
+        self.assertIn('aria-label="\' + esc((m.name || m.id) + \' mode\')', html)
+        self.assertIn("Enable ' + (m.name || m.id)", html)
+        self.assertIn('recreate: "container restart"', html)
+        self.assertIn("restartLabels", html)
+        self.assertIn('href="#settings"', html)
+        self.assertIn("orchestrator.json", html)
+        self.assertIn("x.label || x.key", html)
+        self.assertIn(":focus-visible", html)
+
 
 class TestStats(unittest.TestCase):
     def test_storage_uses_total_minus_available(self):

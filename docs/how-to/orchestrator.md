@@ -50,6 +50,9 @@ The control loop implements:
 | `instance.destroy` | tear down this instance |
 | `instance.list` | list instances |
 | `settings.set_interval` | set the report interval, 1..86400 seconds |
+| `settings.get` | read the settings catalog, current values and target state |
+| `settings.set` | validate and write changed settings, optionally restarting |
+| `settings.restart` | restart the owned instance |
 | `orchestrator.retry` | wake the reporter immediately |
 
 Results are written to `<state-dir>/orchestrator-commands.json` (newest 64)

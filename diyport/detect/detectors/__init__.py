@@ -37,6 +37,8 @@ def resolve(name="auto", model_path=None):
     name = (name or "auto").strip().lower()
     if name == "onnx":  # legacy AIPORT_BACKEND name for the CPU backend
         name = "cpu"
+    if name == "local":
+        return resolve_local(model_path)
     if name == "auto" and model_path:
         # An explicit model decides the backend, as the pre-modular detector did.
         ext = os.path.splitext(model_path)[1].lower()

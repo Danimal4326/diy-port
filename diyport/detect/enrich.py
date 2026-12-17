@@ -23,6 +23,7 @@ import threading
 import numpy as np
 
 from diyport.core import envutil
+from . import remote_infer
 
 log = logging.getLogger("aiport-enrich")
 
@@ -100,12 +101,14 @@ def vehicle_attrs_enabled():
 
 def lpr_available():
     f = _flag("AIPORT_LPR")
-    return f is not False and _have("fast_alpr") and _have("cv2")
+    return remote_infer.lpr_enabled() or (f is not False and _have("fast_alpr")
+                                           and _have("cv2"))
 
 
 def face_available():
     f = _flag("AIPORT_FACE")
-    return f is not False and _have("cv2") and os.path.exists(YUNET_PATH)
+    return remote_infer.face_enabled() or (f is not False and _have("cv2")
+                                           and os.path.exists(YUNET_PATH))
 
 
 def smart_detect_features():
@@ -265,6 +268,18 @@ class Enricher:
         Plates narrower than PLATE_MIN_PX are left out: too small to read reliably."""
         if not self.lpr or img_bgr is None:
             return []
+        if remote_infer.lpr_enabled():
+            if remote_infer.lpr_healthy():
+                try:
+                    return self._plates_remote(img_bgr, vehicle_coords)
+                except Exception:
+                    if not remote_infer.lpr_fallback():
+                        log.warning("shared plate service failed; waiting for it", exc_info=True)
+                        return []
+                    log.warning("shared plate service failed; using local models", exc_info=True)
+            elif not remote_infer.lpr_fallback():
+                log.warning("shared plate service unavailable; waiting for it")
+                return []
         ih, iw = img_bgr.shape[:2]
         out = []
         with self._lock:
@@ -304,6 +319,18 @@ class Enricher:
         aren't matched against the gallery."""
         if not self.face or img_bgr is None:
             return []
+        if remote_infer.face_enabled():
+            if remote_infer.face_healthy():
+                try:
+                    return self._faces_remote(img_bgr, person_coords)
+                except Exception:
+                    if not remote_infer.face_fallback():
+                        log.warning("shared face service failed; waiting for it", exc_info=True)
+                        return []
+                    log.warning("shared face service failed; using local models", exc_info=True)
+            elif not remote_infer.face_fallback():
+                log.warning("shared face service unavailable; waiting for it")
+                return []
         ih, iw = img_bgr.shape[:2]
         out = []
         with self._lock:
@@ -339,6 +366,124 @@ class Enricher:
                                 "embedding": _embedding_list(emb), "parent": parent,
                                 "size_px": size_px})
         return out
+
+    def _plates_remote(self, img_bgr, vehicle_coords):
+        ih, iw = img_bgr.shape[:2]
+        out = []
+        for parent, coord in enumerate(vehicle_coords):
+            x1, y1, x2, y2 = _expand_px(coord, iw, ih)
+            crop = img_bgr[y1:y2, x1:x2]
+            if crop.shape[0] < 16 or crop.shape[1] < 16:
+                continue
+            for plate in remote_infer.plates(crop):
+                text = str(plate.get("text") or "").replace("_", "").strip().upper()
+                detection = float(plate.get("detection_confidence")
+                                  or plate.get("confidence") or 0.0)
+                ocr = float(plate.get("ocr_confidence") or detection)
+                box = plate.get("box") or []
+                if (not text or len(text) < 3 or detection < PLATE_SCORE_THRESH
+                        or len(box) != 4):
+                    continue
+                if box[2] - box[0] < PLATE_MIN_PX:
+                    continue
+                out.append({
+                    "coord": _to_norm(x1 + box[0], y1 + box[1], x1 + box[2], y1 + box[3], iw, ih),
+                    "text": text,
+                    "confidence": min(detection, ocr),
+                    "parent": parent,
+                    "width_px": int(box[2] - box[0]),
+                })
+        return out
+
+    def _faces_remote(self, img_bgr, person_coords):
+        self._refresh_gallery_remote()
+        ih, iw = img_bgr.shape[:2]
+        out = []
+        for parent, coord in enumerate(person_coords):
+            x1, y1, x2, y2 = _expand_px(coord, iw, ih, top_frac=0.6)
+            crop = img_bgr[y1:y2, x1:x2]
+            if crop.shape[0] < 20 or crop.shape[1] < 20:
+                continue
+            for face in remote_infer.faces(crop):
+                box = face.get("box") or []
+                if len(box) != 4:
+                    continue
+                fx, fy, fw, fh = [float(v) for v in box]
+                size_px = int(min(fw, fh))
+                emb = np.asarray(face.get("embedding") or [], dtype=np.float64)
+                if emb.size == 0:
+                    emb = None
+                if (emb is not None and size_px >= FACE_MATCH_MIN_PX
+                        and embedding_norm(emb) < FACE_DROP_NORM):
+                    continue
+                name, sim = (self._match_remote(emb)
+                             if size_px >= FACE_MATCH_MIN_PX and not weak_embedding(emb)
+                             else ("", 0.0))
+                out.append({
+                    "coord": _to_norm(x1 + fx, y1 + fy, x1 + fx + fw, y1 + fy + fh, iw, ih),
+                    "score": float(face.get("score") or 0.0),
+                    "name": name,
+                    "similarity": sim,
+                    "embedding": _embedding_list(emb),
+                    "parent": parent,
+                    "size_px": size_px,
+                })
+        return out
+
+    def _match_remote(self, emb):
+        if emb is None or not self._gallery:
+            return "", 0.0
+        vector = np.asarray(emb, dtype=np.float64).ravel()
+        norm = float(np.linalg.norm(vector))
+        if norm <= 0:
+            return "", 0.0
+        vector = vector / norm
+        best_name, best = "", 0.0
+        for name, reference in self._gallery:
+            ref = np.asarray(reference, dtype=np.float64).ravel()
+            ref_norm = float(np.linalg.norm(ref))
+            if ref_norm <= 0:
+                continue
+            sim = float(np.dot(vector, ref / ref_norm))
+            if sim > best:
+                best_name, best = name, sim
+        return (best_name, best) if best >= FACE_MATCH_THRESH else ("", best)
+
+    def _refresh_gallery_remote(self):
+        if not self.faces_dir or not os.path.isdir(self.faces_dir):
+            self._gallery = []
+            self._gallery_stamp = None
+            return
+        files = []
+        for name in sorted(os.listdir(self.faces_dir)):
+            directory = os.path.join(self.faces_dir, name)
+            if not os.path.isdir(directory):
+                continue
+            for filename in sorted(os.listdir(directory)):
+                if filename.lower().endswith((".jpg", ".jpeg", ".png")):
+                    path = os.path.join(directory, filename)
+                    files.append((name, path, os.path.getmtime(path)))
+        stamp = tuple((path, mtime) for _, path, mtime in files)
+        if stamp == self._gallery_stamp:
+            return
+        import cv2
+        gallery = []
+        for name, path, _ in files:
+            image = cv2.imread(path)
+            if image is None:
+                continue
+            found = remote_infer.faces(image)
+            if not found:
+                log.warning("face gallery: no face found in %s", path)
+                continue
+            best = max(found, key=lambda f: float((f.get("box") or [0, 0, 0, 0])[2])
+                       * float((f.get("box") or [0, 0, 0, 0])[3]))
+            embedding = np.asarray(best.get("embedding") or [], dtype=np.float64)
+            if embedding.size:
+                gallery.append((name, embedding))
+        self._gallery, self._gallery_stamp = gallery, stamp
+        log.info("face gallery: %d embedding(s) for %d name(s) from %s", len(gallery),
+                 len({n for n, _ in gallery}), self.faces_dir)
 
     def _match(self, sface, emb):
         if emb is None or not self._gallery:

@@ -88,6 +88,33 @@ def _camera_count(state_dir):
     return len(cameras) if isinstance(cameras, dict) else None
 
 
+def _model_choices(modules, current):
+    """Offer the detector files installed next to the port package."""
+    try:
+        from diyport.detect import enrich
+        from diyport.detect.detectors import postprocess
+        folder = postprocess.MODELS_DIR
+        excluded = {os.path.realpath(enrich.YUNET_PATH), os.path.realpath(enrich.SFACE_PATH)}
+        options = sorted(
+            os.path.join(folder, name) for name in os.listdir(folder)
+            if name.lower().endswith((".onnx", ".rknn", ".tflite", ".xml"))
+            and os.path.realpath(os.path.join(folder, name)) not in excluded)
+    except Exception as e:  # noqa: BLE001 - the rest of the settings still load
+        log.warning("control: model folder unavailable: %s", e)
+        return
+    if not options and not current:
+        return
+    if current and current not in options:
+        options = [current] + options
+    elif not current:
+        options = [""] + options
+    for module in modules:
+        for setting in module.get("settings", []):
+            if setting.get("key") == "AIPORT_MODEL_PATH":
+                setting["kind"] = "select"
+                setting["choices"] = options
+
+
 def _settings_snapshot(state_dir, instance=None):
     """The catalog and current values the local console shows, in one payload."""
     unit = "" if instance == "default" else None
@@ -101,8 +128,10 @@ def _settings_snapshot(state_dir, instance=None):
     target["error"] = error
     target["pending"] = len(pending)
     target["pending_keys"] = pending[:40]
+    modules = catalog.describe_modules(values)
+    _model_choices(modules, str(values.get("AIPORT_MODEL_PATH") or ""))
     return {
-        "modules": catalog.describe_modules(values),
+        "modules": modules,
         "system": system,
         "target": target,
         "pending": len(pending),
@@ -146,6 +175,7 @@ class Runner:
         # wake cuts the reporter's backoff short when the orchestrator asks
         # for an immediate retry. None keeps the loop on its normal cadence.
         self.wake = wake
+        self.load_error = ""
         self.outcomes = self._load_outcomes()
 
     def _outcomes_path(self):
@@ -155,14 +185,24 @@ class Runner:
         try:
             with open(self._outcomes_path()) as f:
                 raw = json.load(f)
-        except (OSError, ValueError):
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError) as e:
+            self.load_error = str(e)
+            log.warning("control: outcomes file unreadable: %s", e)
             return {}
         if not isinstance(raw, dict):
+            self.load_error = "outcomes file is not an object"
+            log.warning("control: %s", self.load_error)
             return {}
         out = {}
         for cid, entry in raw.items():
-            if isinstance(entry, list) and len(entry) == 3:
-                out[str(cid)] = tuple(entry)
+            if not (isinstance(entry, list) and len(entry) == 3 and
+                    isinstance(entry[0], str)):
+                self.load_error = f"outcomes file has an invalid entry for {cid}"
+                log.warning("control: %s", self.load_error)
+                return {}
+            out[str(cid)] = tuple(entry)
         return out
 
     def _record(self, cid, outcome):
@@ -187,6 +227,9 @@ class Runner:
         cid = str(command.get("id") or "")
         if not cid:
             log.warning("control: command without an id; ignoring")
+            return
+        if self.load_error:
+            post(cid, "failed", None, f"state_unreadable: {self.load_error}")
             return
         if cid in self.outcomes:
             status, result, error = self.outcomes[cid]
@@ -304,6 +347,12 @@ class Runner:
                 return _failed(f"settings target unavailable: {e}")
             if not target["env_writable"]:
                 return _failed(target["note"])
+            if "AIPORT_MODEL_PATH" in values and str(values.get("AIPORT_MODEL_PATH") or "").strip():
+                from diyport.detect import enrich
+                chosen = os.path.realpath(str(values["AIPORT_MODEL_PATH"]).strip())
+                if chosen in {os.path.realpath(enrich.YUNET_PATH),
+                              os.path.realpath(enrich.SFACE_PATH)}:
+                    return _failed("AIPORT_MODEL_PATH cannot be a face model")
             try:
                 changed, backup = envfile.write(target["env_file"], values)
             except envfile.EnvError as e:

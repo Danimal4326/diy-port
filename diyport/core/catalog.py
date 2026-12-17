@@ -9,11 +9,16 @@ write a value the target's env parser would read differently.
 The shape is deliberately the same as diy-key's stage7_webui/catalog.py so the two
 can be extracted into one module later. Only the data below is diy-port specific.
 """
+import ipaddress
 import math
 import re
+import socket
+from urllib import parse as urlparse
 
 OFF_VALUES = {"0", "false", "no", "off"}
-DETECTORS = ("auto", "shared", "remote", "rknn", "edgetpu", "openvino", "cpu", "none")
+DETECTORS = ("auto", "shared", "remote", "local", "rknn", "edgetpu", "openvino",
+             "cpu", "none")
+_HOME_SUFFIXES = (".local", ".lan", ".home.arpa", ".internal")
 AUTO_FLAGS = ("auto", "1", "0")
 HWDEC = ("auto", "rkmpp", "v4l2m2m", "videotoolbox", "none")
 OV_DEVICES = ("auto", "CPU", "GPU", "NPU")
@@ -53,13 +58,17 @@ MODULES = [
         settings=[
             setting("AIPORT_MODEL_PATH", "Model path", "path",
                     help="Blank uses the backend's default model in models/."),
-            setting("AIPORT_MODELD_URL", "Remote inference URL", "text",
-                    help="Only with detector=remote; auto/shared discover a local daemon."),
+            setting("AIPORT_MODELD_URL", "Remote inference URL", "url",
+                    help="Only with detector=remote; auto/shared discover a local daemon; "
+                         "local never uses shared inference."),
             setting("AIPORT_MODELD_TOKEN", "Remote inference token", "secret",
                     help="Bearer token for the remote inference URL."),
             setting("AIPORT_MODELD_INPUT_SIZE", "Shared frame size", "int", 640,
                     minimum=64, maximum=4096, unit="px",
                     help="Frame size decoded for a shared or remote detector."),
+            setting("AIPORT_MODELD_FALLBACK", "Remote detector fallback", "select", "",
+                    choices=["", "local"],
+                    help="Set to local to load a local detector when remote is unavailable."),
             setting("AIPORT_DETECT_SIZE", "Input size", "int", 1280, minimum=64,
                     maximum=4096, unit="px"),
             setting("AIPORT_DETECT_FPS", "Analysed frames", "float", "", minimum=0.1,
@@ -92,6 +101,16 @@ MODULES = [
         enable={"control": "select", "key": "AIPORT_FACE", "kind": "backend",
                 "choices": list(AUTO_FLAGS), "default": "auto"},
         settings=[
+            setting("AIPORT_FACE_MODE", "Face model mode", "select", "local",
+                    choices=["local", "remote"],
+                    help="remote uses the shared inference /faces endpoint."),
+            setting("AIPORT_FACE_MODELD_URL", "Face inference URL", "url",
+                    help="Blank uses AIPORT_MODELD_URL."),
+            setting("AIPORT_FACE_MODELD_TOKEN", "Face inference token", "secret",
+                    help="Blank uses AIPORT_MODELD_TOKEN."),
+            setting("AIPORT_FACE_FALLBACK", "Remote face fallback", "select", "",
+                    choices=["", "local"],
+                    help="Set to local to load local face models when remote is unavailable."),
             setting("AIPORT_FACE_THRESH", "Detector floor", "float", 0.8, minimum=0,
                     maximum=1),
             setting("AIPORT_FACE_MATCH_THRESH", "Match floor", "float", 0.363,
@@ -120,6 +139,16 @@ MODULES = [
         enable={"control": "select", "key": "AIPORT_LPR", "kind": "backend",
                 "choices": list(AUTO_FLAGS), "default": "auto"},
         settings=[
+            setting("AIPORT_LPR_MODE", "Plate model mode", "select", "local",
+                    choices=["local", "remote"],
+                    help="remote uses the shared inference /lpr endpoint."),
+            setting("AIPORT_LPR_MODELD_URL", "Plate inference URL", "url",
+                    help="Blank uses AIPORT_MODELD_URL."),
+            setting("AIPORT_LPR_MODELD_TOKEN", "Plate inference token", "secret",
+                    help="Blank uses AIPORT_MODELD_TOKEN."),
+            setting("AIPORT_LPR_FALLBACK", "Remote plate fallback", "select", "",
+                    choices=["", "local"],
+                    help="Set to local to load local plate models when remote is unavailable."),
             setting("AIPORT_LPR_THRESH", "Detector floor", "float", 0.5, minimum=0,
                     maximum=1),
             setting("AIPORT_LPR_MIN_PX", "Smallest plate", "int", 60, minimum=0,
@@ -345,6 +374,8 @@ def _ready(module, values):
         backend = str(values.get("AIPORT_DETECTOR") or "auto").strip().lower()
         if backend == "none":
             return False
+        if backend in ("shared", "remote"):
+            return True  # the shared daemon owns the model; runtime probes refine this
         model = str(values.get("AIPORT_MODEL_PATH") or "").strip()
         return backend == "auto" or bool(model) or backend in ("rknn", "edgetpu", "openvino",
                                                                "cpu")
@@ -383,13 +414,16 @@ def describe_modules(values, exists=None):
                 "set": present,
                 "source": "env",
             })
+        enable = dict(module["enable"])
+        if enable.get("key") and not enable.get("label"):
+            enable["label"] = module["name"]
         row = {
             "id": module["id"], "name": module["name"], "what": module["what"],
             "code": module["code"], "runs": module["runs"], "needs": module["needs"],
             "build_note": module["build_note"], "settings": settings,
             "on": bool(on_by_id[module["id"]]),
             "ready": bool(_ready(module, values)),
-            "enable": dict(module["enable"]),
+            "enable": enable,
         }
         if module.get("follows"):
             row["follows"] = module["follows"]
@@ -448,8 +482,28 @@ def validate(key, value):
             return None, f"{key} must be one of {', '.join(spec['choices'])}"
         return text, ""
     if kind == "url":
-        if not text.lower().startswith(("http://", "https://")):
+        parts = urlparse.urlsplit(text)
+        if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
             return None, f"{key} must be an http(s) URL"
+        if "@" in parts.netloc:
+            return None, f"{key} must not carry a user name or password"
+        if parts.query or parts.fragment:
+            return None, f"{key} must not carry a query or fragment"
+        if parts.scheme.lower() == "http":
+            host = parts.hostname.lower()
+            try:
+                addr = ipaddress.ip_address(host)
+            except ValueError:
+                try:
+                    addr = ipaddress.IPv4Address(socket.inet_aton(host))
+                except (OSError, ValueError):
+                    addr = None
+            if addr is not None:
+                at_home = addr.is_private or addr.is_loopback
+            else:
+                at_home = "." not in host or host.endswith(_HOME_SUFFIXES)
+            if not at_home:
+                return None, f"{key} may use plain http:// only for a host on your own network"
         return text, ""
     if kind == "csv":
         if not _CSV.match(text):

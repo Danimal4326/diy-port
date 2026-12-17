@@ -492,6 +492,53 @@ class TestActions(unittest.TestCase):
         self.assertIn("AIPORT_DEBUG", system)
         self.assertTrue(snap["target"]["env_file"].endswith("diyport.env"))
 
+    def test_settings_get_exposes_detector_model_choices(self):
+        from diyport.detect import enrich
+        from diyport.detect.detectors import postprocess
+        with tempfile.TemporaryDirectory() as models:
+            for name in ("a.onnx", "b.rknn", "face_detection_yunet_2023mar.onnx",
+                         "face_recognition_sface_2021dec.onnx"):
+                open(os.path.join(models, name), "wb").close()
+            with mock.patch.object(postprocess, "MODELS_DIR", models), \
+                    mock.patch.object(enrich, "YUNET_PATH",
+                                      os.path.join(models, "face_detection_yunet_2023mar.onnx")), \
+                    mock.patch.object(enrich, "SFACE_PATH",
+                                      os.path.join(models, "face_recognition_sface_2021dec.onnx")):
+                with open(os.path.join(self.d, "diyport.env"), "w") as f:
+                    f.write("AIPORT_MODEL_PATH=" + os.path.join(models, "a.onnx") + "\n")
+                posts = []
+                self.runner().handle({"id": "s0", "action": "settings.get", "params": {}},
+                                     lambda *p: posts.append(p))
+        self.assertEqual(posts[0][1], "succeeded")
+        rows = [s for m in posts[0][2]["settings"]["modules"]
+                for s in m.get("settings", []) if s.get("key") == "AIPORT_MODEL_PATH"]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["kind"], "select")
+        self.assertIn(os.path.join(models, "a.onnx"), rows[0]["choices"])
+        self.assertIn(os.path.join(models, "b.rknn"), rows[0]["choices"])
+        self.assertNotIn(os.path.join(models, "face_detection_yunet_2023mar.onnx"),
+                         rows[0]["choices"])
+        self.assertNotIn(os.path.join(models, "face_recognition_sface_2021dec.onnx"),
+                         rows[0]["choices"])
+
+    def test_settings_set_rejects_a_face_model_path(self):
+        from diyport.detect import enrich
+        with tempfile.TemporaryDirectory() as models:
+            face = os.path.join(models, "face_detection_yunet_2023mar.onnx")
+            open(face, "wb").close()
+            with mock.patch.object(enrich, "YUNET_PATH", face):
+                with open(os.path.join(self.d, "diyport.env"), "w") as f:
+                    f.write("")
+                posts = []
+                self.runner().handle(
+                    {"id": "s0b", "action": "settings.set",
+                     "params": {"values": {"AIPORT_MODEL_PATH": face}}},
+                    lambda *p: posts.append(p))
+        self.assertEqual(posts[0][1], "failed")
+        self.assertIn("face model", posts[0][3])
+        with open(os.path.join(self.d, "diyport.env")) as f:
+            self.assertNotIn(face, f.read())
+
     def test_settings_set_writes_and_returns_a_fresh_snapshot(self):
         posts = []
         self.runner().handle(

@@ -34,6 +34,131 @@ class TestBindDefault(unittest.TestCase):
                          ("0.0.0.0", 9000))
 
 
+class TestBackendRuntime(unittest.TestCase):
+    def test_remote_detector_uses_shared_readiness(self):
+        with mock.patch.object(sysinfo_server, "_http_health", return_value=True):
+            info = sysinfo_server._backend_runtime({
+                "AIPORT_DETECTOR": "remote",
+                "AIPORT_MODELD_URL": "http://shared.example:8092",
+            })["detector"]
+        self.assertEqual(info["label"], "Remote inference")
+        self.assertEqual(info["state"], "ready")
+        self.assertTrue(info["ready"])
+        with mock.patch.object(sysinfo_server, "_http_health", return_value=False):
+            info = sysinfo_server._backend_runtime({
+                "AIPORT_DETECTOR": "remote",
+                "AIPORT_MODELD_URL": "http://shared.example:8092",
+            })["detector"]
+        self.assertEqual(info["state"], "waiting")
+        self.assertFalse(info["ready"])
+        self.assertNotIn("needs model", info["state"])
+
+    def test_remote_detector_without_url_reports_needs_url(self):
+        info = sysinfo_server._backend_runtime({"AIPORT_DETECTOR": "remote"})["detector"]
+        self.assertEqual(info["state"], "needs url")
+        self.assertFalse(info["ready"])
+        self.assertIn("URL", info["reason"])
+
+    def test_local_detector_checks_runtime_and_model_file(self):
+        with tempfile.TemporaryDirectory() as models:
+            path = os.path.join(models, "detector.onnx")
+            open(path, "wb").close()
+            with mock.patch("diyport.detect.detectors.CpuDetector.available",
+                            return_value=(True, "")):
+                info = sysinfo_server._backend_runtime({
+                    "AIPORT_DETECTOR": "cpu", "AIPORT_MODEL_PATH": path})["detector"]
+            self.assertEqual(info["state"], "ready")
+            self.assertTrue(info["ready"])
+            with mock.patch("diyport.detect.detectors.CpuDetector.available",
+                            return_value=(False, "onnxruntime not installed")):
+                missing = sysinfo_server._backend_runtime({
+                    "AIPORT_DETECTOR": "cpu",
+                    "AIPORT_MODEL_PATH": os.path.join(models, "missing.onnx")})["detector"]
+            self.assertEqual(missing["state"], "needs model")
+            self.assertIn("runtime", missing["reason"])
+
+    def test_auto_detector_uses_real_resolver(self):
+        with mock.patch("diyport.detect.detectors.resolve",
+                        side_effect=RuntimeError("no detector backend available")):
+            info = sysinfo_server._backend_runtime({"AIPORT_DETECTOR": "auto"})["detector"]
+        self.assertFalse(info["ready"])
+        self.assertEqual(info["state"], "needs model")
+        cpu = type("FakeCpu", (), {"NAME": "cpu", "DEFAULT_MODEL": "/models/model.onnx"})
+        with mock.patch("diyport.detect.detectors.resolve", return_value=cpu) as resolve:
+            info = sysinfo_server._backend_runtime({"AIPORT_DETECTOR": "auto"})["detector"]
+        self.assertTrue(info["ready"])
+        self.assertIn("CPU", info["label"])
+        resolve.assert_called_once_with("auto", None)
+        shared = type("FakeShared", (), {"NAME": "shared", "DEFAULT_MODEL": ""})
+        with mock.patch("diyport.detect.detectors.resolve", return_value=shared):
+            info = sysinfo_server._backend_runtime({"AIPORT_DETECTOR": "auto"})["detector"]
+        self.assertTrue(info["ready"])
+        self.assertEqual(info["label"], "Auto (shared)")
+
+    def test_health_rejects_a_different_service(self):
+        class Resp:
+            def __init__(self, body):
+                self.body = json.dumps(body).encode()
+            def read(self):
+                return self.body
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+        with mock.patch.object(sysinfo_server.urlrequest, "urlopen",
+                               return_value=Resp({"ok": True, "service": "other", "api": 1})):
+            self.assertFalse(sysinfo_server._http_health("http://daemon"))
+        with mock.patch.object(sysinfo_server.urlrequest, "urlopen",
+                               return_value=Resp({"ok": True, "service": "diy-inference", "api": 1})):
+            self.assertTrue(sysinfo_server._http_health("http://daemon"))
+
+    def test_remote_face_and_lpr_use_shared_readiness(self):
+        with mock.patch.object(sysinfo_server, "_http_health", return_value=True):
+            info = sysinfo_server._backend_runtime({
+                "AIPORT_FACE_MODE": "remote", "AIPORT_LPR_MODE": "remote",
+                "AIPORT_MODELD_URL": "http://shared.example:8092",
+            })
+        self.assertEqual(info["faces"]["label"], "Shared inference")
+        self.assertTrue(info["faces"]["ready"])
+        self.assertTrue(info["lpr"]["ready"])
+
+
+class TestWebUICopy(unittest.TestCase):
+    def test_models_view_explains_fixed_port_face_and_lpr_paths(self):
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                            "webui", "webui.html")
+        with open(path, encoding="utf-8") as f:
+            html = f.read()
+        self.assertIn("Port-local face and LPR model paths are fixed", html)
+        self.assertIn("not configurable", html)
+        self.assertIn("only the local object detector path is configurable", html)
+        self.assertNotIn("<h2>Add a model</h2>", html)
+
+    def test_models_accessibility_and_dead_control_cleanup(self):
+        import re
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                            "webui", "webui.html")
+        with open(path, encoding="utf-8") as f:
+            html = f.read()
+        self.assertNotIn('act === "save-models"', html)
+        self.assertEqual(len(re.findall(r'<div class="table-wrap">\s*<table\b', html)),
+                         html.count("<table"))
+        for view, ident in (("activity", "h-activity"), ("services", "h-services"),
+                            ("modules", "h-modules"), ("models", "h-models"),
+                            ("settings", "h-settings")):
+            self.assertRegex(html, rf'<section class="tabview" id="view-{view}"[^>]*aria-labelledby="{ident}"')
+            self.assertRegex(html, rf'<h1 class="sr-only" id="{ident}">')
+        self.assertNotIn('id="h-activity" hidden', html)
+        self.assertIn('aria-label="\' + esc((m.name || m.id) + \' mode\')', html)
+        self.assertIn("Enable ' + (m.name || m.id)", html)
+        self.assertIn('recreate: "container restart"', html)
+        self.assertIn("restartLabels", html)
+        self.assertIn('href="#settings"', html)
+        self.assertIn("orchestrator.json", html)
+        self.assertIn("x.label || x.key", html)
+        self.assertIn(":focus-visible", html)
+
+
 class TestStats(unittest.TestCase):
     def test_storage_uses_total_minus_available(self):
         st = type("Stat", (), {"f_frsize": 4096, "f_blocks": 100,
@@ -472,6 +597,16 @@ class TestConsoleHTTP(unittest.TestCase):
             "instance": "main", "values": {"AIPORT_NOT_REAL": "1"}})
         self.assertEqual(code, 400)
         self.assertIn("unknown", data["error"])
+
+    def test_env_restart_without_changes_restarts(self):
+        with mock.patch.object(sysinfo_server.targets, "restart", return_value={
+                "ok": True, "scheduled": False, "message": "restarted"}) as restart:
+            code, data = self._post("/api/env", {
+                "instance": "main", "values": {}, "restart": True})
+        self.assertEqual(code, 200)
+        restart.assert_called_once_with(self.d, instance="main", unit=None)
+        self.assertEqual(data["changed"], [])
+        self.assertEqual(data["restart"]["message"], "restarted")
 
     def test_restart(self):
         with mock.patch.object(sysinfo_server.targets, "restart", return_value={

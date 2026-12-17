@@ -19,6 +19,7 @@ import base64
 import collections
 import glob
 import html
+import importlib.util
 import ipaddress
 import json
 import os
@@ -31,6 +32,7 @@ import threading
 import time
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib import request as urlrequest
 from urllib.parse import parse_qs, unquote, urlsplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -639,6 +641,206 @@ COUNTER_LABELS = [
 ]
 
 
+_MODEL_DEFAULTS = {
+    "cpu": "yolov5n.onnx",
+    "rknn": "yolov5s_relu.rknn",
+    "edgetpu": "ssdlite_mobiledet_coco_qat_postprocess_edgetpu.tflite",
+    "openvino": "yolov5n.onnx",
+}
+
+
+def _http_health(url, field=None):
+    if not url:
+        return False
+    try:
+        with urlrequest.urlopen(url.rstrip("/") + "/health", timeout=0.8) as resp:
+            body = json.loads(resp.read())
+    except Exception:  # noqa: BLE001 - unreachable shared daemon is a waiting state
+        return False
+    if not isinstance(body, dict) or body.get("ok") is not True:
+        return False
+    service, api = body.get("service"), body.get("api")
+    if service is not None or api is not None:
+        if service != "diy-inference" or type(api) is not int or api != 1:
+            return False
+    return bool(body.get(field)) if field else True
+
+
+def _remote_feature(values, mode_key, url_key, fallback_key, field):
+    mode = str(values.get(mode_key) or "local").strip().lower()
+    if mode != "remote":
+        return None
+    url = str(values.get(url_key) or values.get("AIPORT_MODELD_URL") or "").strip()
+    ok = _http_health(url, field) if url else False
+    fallback = str(values.get(fallback_key) or "").strip().lower() == "local"
+    if ok:
+        state, reason = "ready", ""
+    elif not url:
+        state, reason = "needs url", "shared " + field + " URL is unset"
+    else:
+        state, reason = "waiting", "shared " + field + " daemon is not reachable"
+    if fallback and not ok:
+        reason += "; local fallback enabled"
+    return {
+        "label": "Shared inference", "detail": url or "URL not set", "ready": ok,
+        "state": state, "reason": reason, "fallback": fallback, "mode": mode,
+    }
+
+
+def _local_backend_ready(name, path):
+    modules = {"cpu": ("onnxruntime",), "rknn": ("rknnlite",),
+               "edgetpu": ("tflite_runtime", "ai_edge_litert"),
+               "openvino": ("openvino",)}
+    runtime = any(importlib.util.find_spec(mod) is not None
+                  for mod in modules.get(name, ()))
+    model = path or os.path.join(PACKAGE_DIR, "models", _MODEL_DEFAULTS.get(name, ""))
+    if not runtime:
+        return False, model, name + " runtime is not installed"
+    if not model or not os.path.exists(model):
+        return False, model, "model file not found"
+    return True, model, ""
+
+
+def _bounded_probe(fn, timeout):
+    if timeout is None:
+        return fn()
+    result = {}
+    def run():
+        try:
+            result["value"] = fn()
+        except BaseException as exc:  # noqa: BLE001 - rebound in the caller
+            result["error"] = exc
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    thread.join(timeout)
+    if thread.is_alive():
+        raise TimeoutError("detector resolution timed out")
+    if "error" in result:
+        raise result["error"]
+    return result.get("value")
+
+
+def _backend_runtime(values, probe_timeout=None):
+    """Effective backend and probe result for the Models page."""
+    out = {}
+    name = str(values.get("AIPORT_DETECTOR") or "auto").strip().lower()
+    path = str(values.get("AIPORT_MODEL_PATH") or "").strip()
+    url = str(values.get("AIPORT_MODELD_URL") or "").strip()
+    if name == "auto" and path:
+        ext = os.path.splitext(path)[1].lower()
+        name = {".rknn": "rknn", ".tflite": "edgetpu", ".xml": "openvino",
+                ".onnx": "cpu"}.get(ext, "auto")
+    if name == "none":
+        out["detector"] = {"label": "Off", "detail": "", "ready": False,
+                           "state": "off", "reason": "detector is off", "mode": name}
+    elif name in ("shared", "remote"):
+        if name == "remote":
+            if not url:
+                ok, state, reason = False, "needs url", "remote inference URL is unset"
+            else:
+                ok = _http_health(url)
+                state, reason = ("ready", "") if ok else (
+                    "waiting", "remote inference daemon is not reachable")
+            detail = url or "URL not set"
+        else:
+            try:
+                from diyport.detect import modeld
+                ok = _bounded_probe(modeld.available, probe_timeout)
+            except Exception:  # noqa: BLE001
+                ok = _http_health(url) if url else False
+            detail = url or "Local key daemon"
+            state, reason = ("ready", "") if ok else (
+                "waiting", "shared inference daemon is not reachable")
+        fallback = str(values.get("AIPORT_MODELD_FALLBACK") or "").strip().lower() == "local"
+        out["detector"] = {
+            "label": "Remote inference" if name == "remote" else "Shared inference",
+            "detail": detail, "ready": ok, "state": state,
+            "reason": reason + ("; local fallback enabled" if fallback and not ok else ""),
+            "fallback": fallback, "mode": name,
+        }
+    elif name == "auto":
+        labels = {"cpu": "CPU", "rknn": "Rockchip NPU", "edgetpu": "Edge TPU",
+                  "openvino": "OpenVINO"}
+        try:
+            from diyport.detect import detectors
+            cls = _bounded_probe(lambda: detectors.resolve("auto", path or None), probe_timeout)
+            chosen = cls.NAME
+        except Exception as exc:  # noqa: BLE001 - resolve reports every unavailable backend
+            out["detector"] = {
+                "label": "Auto", "detail": path or "no local model",
+                "ready": False, "state": "needs model",
+                "reason": str(exc) or "no detector backend available", "mode": name,
+            }
+        else:
+            if chosen in ("shared", "remote"):
+                detail = url or ("Local key daemon" if chosen == "shared" else "URL not set")
+                out["detector"] = {
+                    "label": "Auto (shared)", "detail": detail, "ready": True,
+                    "state": "ready", "reason": "", "mode": name,
+                }
+            else:
+                out["detector"] = {
+                    "label": "Auto (local " + labels.get(chosen, chosen) + ")",
+                    "detail": path or getattr(cls, "DEFAULT_MODEL", ""),
+                    "ready": True, "state": "ready", "reason": "", "mode": name,
+                }
+    else:
+        try:
+            from diyport.detect import detectors
+            cls = detectors.resolve(name, path or None)
+            ok, reason = cls.available(path or None)
+            model = path or getattr(cls, "DEFAULT_MODEL", "")
+            if name == "openvino" and not ok and reason.startswith("no Intel"):
+                ok, model, reason = _local_backend_ready(name, path)
+        except Exception:  # noqa: BLE001 - missing detector libraries fall back to plain checks
+            ok, model, reason = _local_backend_ready(name, path)
+        out["detector"] = {
+            "label": {"cpu": "CPU (local)", "rknn": "Rockchip NPU (local)",
+                      "edgetpu": "Edge TPU (local)", "openvino": "OpenVINO (local)"}.get(
+                          name, name),
+            "detail": model, "ready": ok, "state": "ready" if ok else "needs model",
+            "reason": reason, "mode": name,
+        }
+    remote_face = _remote_feature(values, "AIPORT_FACE_MODE", "AIPORT_FACE_MODELD_URL",
+                                  "AIPORT_FACE_FALLBACK", "face")
+    if remote_face is not None:
+        out["faces"] = remote_face
+    else:
+        face_dir = os.path.join(PACKAGE_DIR, "models")
+        files = all(os.path.exists(os.path.join(face_dir, name))
+                    for name in ("face_detection_yunet_2023mar.onnx",
+                                 "face_recognition_sface_2021dec.onnx"))
+        have_cv2 = importlib.util.find_spec("cv2") is not None
+        face = files and have_cv2
+        if not have_cv2:
+            face_reason = "opencv is not installed"
+        elif not files:
+            face_reason = "face model files not found"
+        else:
+            face_reason = ""
+        out["faces"] = {"label": "Local face models (YuNet + SFace)",
+                        "detail": "YuNet + SFace", "ready": face,
+                        "state": "ready" if face else "needs model",
+                        "reason": face_reason, "mode": "local"}
+    remote_lpr = _remote_feature(values, "AIPORT_LPR_MODE", "AIPORT_LPR_MODELD_URL",
+                                 "AIPORT_LPR_FALLBACK", "lpr")
+    if remote_lpr is not None:
+        out["lpr"] = remote_lpr
+    else:
+        lpr = (importlib.util.find_spec("fast_alpr") is not None
+               and importlib.util.find_spec("cv2") is not None)
+        if importlib.util.find_spec("fast_alpr") is None:
+            lpr_reason = "fast-alpr is not installed"
+        elif importlib.util.find_spec("cv2") is None:
+            lpr_reason = "opencv is not installed"
+        else:
+            lpr_reason = ""
+        out["lpr"] = {"label": "Local fast-alpr", "detail": "fast-alpr",
+                      "ready": lpr, "state": "ready" if lpr else "needs model",
+                      "reason": lpr_reason, "mode": "local"}
+    return out
+
+
 def build_status(name, inst, state_dir, environ=None):
     environ = os.environ if environ is None else environ
     unit = "" if inst.get("mode") == "default" else None
@@ -646,6 +848,15 @@ def build_status(name, inst, state_dir, environ=None):
     values, file_values, env_error = _effective_values(target["env_file"], environ)
     target["error"] = env_error
     modules = catalog.describe_modules(values)
+    runtime = _backend_runtime(values, probe_timeout=1.0)
+    for row in modules:
+        info = runtime.get(row["id"])
+        if info is None:
+            continue
+        if not row["on"]:
+            info = {**info, "ready": False, "state": "off", "reason": ""}
+        row["backend"] = info
+        row["ready"] = info["ready"]
     system = _setting_rows(catalog.SYSTEM, values, file_values, environ)
     events, counters, stages = activity.read(state_dir, limit=40)
     counter_rows = []
@@ -884,7 +1095,7 @@ class Handler(BaseHTTPRequestHandler):
                         values = {}
                     changed, backup = envfile.write(target["env_file"], values)
                     out = {"ok": True, "changed": changed, "backup": backup}
-                    if payload.get("restart") and changed:
+                    if payload.get("restart"):
                         out["restart"] = targets.restart(state_dir, instance=name, unit=unit)
                     self._send_json(out)
                     return

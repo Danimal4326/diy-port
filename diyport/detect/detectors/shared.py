@@ -12,7 +12,7 @@ import os
 import threading
 import time
 
-from .. import modeld
+from .. import modeld, remote_infer
 from . import postprocess
 from .base import Detector
 
@@ -72,6 +72,7 @@ class SharedDetector(Detector):
         self._daemon = None
         self._next_look = time.monotonic() + RETRY_S if local is not None else 0.0
         self._switch = threading.Lock()
+        self.remote_only = False
 
     def _find(self):
         return modeld.discover(wait=0)
@@ -114,6 +115,8 @@ class SharedDetector(Detector):
                         self._fallback = None
                     log.info("detector now at %s", daemon[1])
                 return results
+        if self.remote_only:
+            return []
         return self._local().detect(frame_rgb, min_score)
 
 
@@ -122,9 +125,13 @@ class RemoteDetector(SharedDetector):
 
     @classmethod
     def available(cls, model_path=None):
-        if modeld.remote_available():
+        if modeld.remote_url():
             return True, ""
-        return False, f"remote inference daemon is not healthy at {modeld.remote_url() or '(unset)'}"
+        return False, "remote inference URL is unset"
+
+    def __init__(self, model_path=None, local=None):
+        super().__init__(model_path, local)
+        self.remote_only = not remote_infer.detector_fallback()
 
     def _find(self):
         url = modeld.remote_url()

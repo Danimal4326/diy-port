@@ -31,12 +31,18 @@ The `shared` backend discovers a local diy-inference daemon on `127.0.0.1:8090`,
 `host.docker.internal:8090`, `inference:8090`, `diy-inference:8090` or `/run/diy-modeld.sock`. `auto`
 prefers it when one is healthy, then falls back to the local accelerators. The
 `remote` backend uses only `AIPORT_MODELD_URL`; set `AIPORT_MODELD_TOKEN` when
-the daemon requires a token. `AIPORT_MODELD_INPUT_SIZE` is the frame size ffmpeg
-decodes for a shared or remote detector; it defaults to 640 and the daemon does
-its own letterboxing.
+the daemon requires a token. It waits for the daemon when it is unavailable and
+does not load a local detector unless `AIPORT_MODELD_FALLBACK=local` is set.
+`AIPORT_MODELD_INPUT_SIZE` is the frame size ffmpeg decodes for a shared or
+remote detector; it defaults to 640 and the daemon does its own letterboxing.
 
 Enrichment: `AIPORT_VEHICLE_ATTRS`, `AIPORT_LPR`, `AIPORT_FACE`,
-`AIPORT_FACES_DIR`, `AIPORT_FACES_SEEN_DIR`.
+`AIPORT_FACES_DIR`, `AIPORT_FACES_SEEN_DIR`. Set `AIPORT_FACE_MODE=remote`
+and/or `AIPORT_LPR_MODE=remote` to use the shared `/faces` and `/lpr`
+endpoints; `AIPORT_FACE_MODELD_URL`/`AIPORT_LPR_MODELD_URL` default to
+`AIPORT_MODELD_URL`, and their tokens default to `AIPORT_MODELD_TOKEN`. Remote
+face and LPR wait for the shared service; set `AIPORT_FACE_FALLBACK=local` or
+`AIPORT_LPR_FALLBACK=local` to load the local models when it is unavailable.
 
 Host and operations: `AIPORT_HOST_STATS`, `AIPORT_STREAM_STALL_S`,
 `AIPORT_RTSP_TIMEOUT_S`, `AIPORT_ADVERTISE_IP`, `AIPORT_CAMERA_CLOCK`,

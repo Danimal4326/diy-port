@@ -175,6 +175,7 @@ class Runner:
         # wake cuts the reporter's backoff short when the orchestrator asks
         # for an immediate retry. None keeps the loop on its normal cadence.
         self.wake = wake
+        self.load_error = ""
         self.outcomes = self._load_outcomes()
 
     def _outcomes_path(self):
@@ -184,14 +185,24 @@ class Runner:
         try:
             with open(self._outcomes_path()) as f:
                 raw = json.load(f)
-        except (OSError, ValueError):
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError) as e:
+            self.load_error = str(e)
+            log.warning("control: outcomes file unreadable: %s", e)
             return {}
         if not isinstance(raw, dict):
+            self.load_error = "outcomes file is not an object"
+            log.warning("control: %s", self.load_error)
             return {}
         out = {}
         for cid, entry in raw.items():
-            if isinstance(entry, list) and len(entry) == 3:
-                out[str(cid)] = tuple(entry)
+            if not (isinstance(entry, list) and len(entry) == 3 and
+                    isinstance(entry[0], str)):
+                self.load_error = f"outcomes file has an invalid entry for {cid}"
+                log.warning("control: %s", self.load_error)
+                return {}
+            out[str(cid)] = tuple(entry)
         return out
 
     def _record(self, cid, outcome):
@@ -216,6 +227,9 @@ class Runner:
         cid = str(command.get("id") or "")
         if not cid:
             log.warning("control: command without an id; ignoring")
+            return
+        if self.load_error:
+            post(cid, "failed", None, f"state_unreadable: {self.load_error}")
             return
         if cid in self.outcomes:
             status, result, error = self.outcomes[cid]

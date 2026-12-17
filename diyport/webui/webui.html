@@ -338,7 +338,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
         <tbody id="model-rows"><tr><td colspan="4" class="muted">loading</td></tr></tbody>
       </table>
       </div>
-      <p class="hint">Change the local object detector path, devices and thresholds in Modules. Port-local face and LPR model paths are fixed and not configurable; Face and LPR use shared inference in remote or shared mode. This view reports what is configured now.</p>
+      <p class="hint">Change the local object detector path, devices and thresholds in Modules. Port-local face and LPR model paths are fixed and not configurable; Face and LPR use shared inference in remote mode, and the detector uses shared inference in shared or remote mode. This view reports what is configured now.</p>
       <div class="actions">
         <button type="button" data-act="test-path" data-value="AIPORT_MODEL_PATH">Test detector model path</button>
         <span class="msg" id="model-msg"></span>
@@ -359,7 +359,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
     </section>
     <section class="panel">
       <div class="panel-head"><h2>Local face and LPR models</h2><span class="right">fixed in this build</span></div>
-      <div class="dropzone">Port-local face and LPR model paths are fixed by the installed package and are not configurable in this console. Face and LPR use shared inference when remote or shared mode is active; only the local object detector path is configurable in Modules. Upload, conversion and benchmarking are not part of this console.</div>
+      <div class="dropzone">Port-local face and LPR model paths are fixed by the installed package and are not configurable in this console. Face and LPR use shared inference when remote mode is active; only the local object detector path is configurable in Modules. Upload, conversion and benchmarking are not part of this console.</div>
     </section>
   </section>
 

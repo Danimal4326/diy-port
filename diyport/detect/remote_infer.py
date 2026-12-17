@@ -7,6 +7,17 @@ from urllib import error, request
 import numpy as np
 
 
+class _NoRedirect(request.HTTPRedirectHandler):
+    """Keep the bearer token and frame bytes at the configured inference address."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _open(req, timeout):
+    return request.build_opener(_NoRedirect).open(req, timeout=timeout)
+
+
 def _setting(kind, suffix, fallback_env=""):
     value = (os.environ.get(f"AIPORT_{kind.upper()}_{suffix}") or "").strip()
     if value:
@@ -66,7 +77,7 @@ def _request(path, image_bgr, kind, timeout=30.0):
     req = request.Request(_url(kind) + path, data=rgb.tobytes(), headers=headers,
                           method="POST")
     try:
-        with request.urlopen(req, timeout=timeout) as resp:
+        with _open(req, timeout) as resp:
             body = json.loads(resp.read())
     except error.HTTPError as e:
         raise OSError(e.read().decode("utf-8", "replace") or str(e)) from e
@@ -79,7 +90,7 @@ def _request(path, image_bgr, kind, timeout=30.0):
 
 def _health(kind):
     try:
-        with request.urlopen(_url(kind) + "/health", timeout=2.0) as resp:
+        with _open(_url(kind) + "/health", 2.0) as resp:
             body = json.loads(resp.read())
     except Exception:  # noqa: BLE001 - a missing service means local fallback
         return False

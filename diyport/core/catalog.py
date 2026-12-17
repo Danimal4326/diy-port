@@ -9,11 +9,16 @@ write a value the target's env parser would read differently.
 The shape is deliberately the same as diy-key's stage7_webui/catalog.py so the two
 can be extracted into one module later. Only the data below is diy-port specific.
 """
+import ipaddress
 import math
 import re
+import socket
+from urllib import parse as urlparse
 
 OFF_VALUES = {"0", "false", "no", "off"}
-DETECTORS = ("auto", "shared", "remote", "rknn", "edgetpu", "openvino", "cpu", "none")
+DETECTORS = ("auto", "shared", "remote", "local", "rknn", "edgetpu", "openvino",
+             "cpu", "none")
+_HOME_SUFFIXES = (".local", ".lan", ".home.arpa", ".internal")
 AUTO_FLAGS = ("auto", "1", "0")
 HWDEC = ("auto", "rkmpp", "v4l2m2m", "videotoolbox", "none")
 OV_DEVICES = ("auto", "CPU", "GPU", "NPU")
@@ -53,8 +58,9 @@ MODULES = [
         settings=[
             setting("AIPORT_MODEL_PATH", "Model path", "path",
                     help="Blank uses the backend's default model in models/."),
-            setting("AIPORT_MODELD_URL", "Remote inference URL", "text",
-                    help="Only with detector=remote; auto/shared discover a local daemon."),
+            setting("AIPORT_MODELD_URL", "Remote inference URL", "url",
+                    help="Only with detector=remote; auto/shared discover a local daemon; "
+                         "local never uses shared inference."),
             setting("AIPORT_MODELD_TOKEN", "Remote inference token", "secret",
                     help="Bearer token for the remote inference URL."),
             setting("AIPORT_MODELD_INPUT_SIZE", "Shared frame size", "int", 640,
@@ -98,7 +104,7 @@ MODULES = [
             setting("AIPORT_FACE_MODE", "Face model mode", "select", "local",
                     choices=["local", "remote"],
                     help="remote uses the shared inference /faces endpoint."),
-            setting("AIPORT_FACE_MODELD_URL", "Face inference URL", "text",
+            setting("AIPORT_FACE_MODELD_URL", "Face inference URL", "url",
                     help="Blank uses AIPORT_MODELD_URL."),
             setting("AIPORT_FACE_MODELD_TOKEN", "Face inference token", "secret",
                     help="Blank uses AIPORT_MODELD_TOKEN."),
@@ -136,7 +142,7 @@ MODULES = [
             setting("AIPORT_LPR_MODE", "Plate model mode", "select", "local",
                     choices=["local", "remote"],
                     help="remote uses the shared inference /lpr endpoint."),
-            setting("AIPORT_LPR_MODELD_URL", "Plate inference URL", "text",
+            setting("AIPORT_LPR_MODELD_URL", "Plate inference URL", "url",
                     help="Blank uses AIPORT_MODELD_URL."),
             setting("AIPORT_LPR_MODELD_TOKEN", "Plate inference token", "secret",
                     help="Blank uses AIPORT_MODELD_TOKEN."),
@@ -476,8 +482,28 @@ def validate(key, value):
             return None, f"{key} must be one of {', '.join(spec['choices'])}"
         return text, ""
     if kind == "url":
-        if not text.lower().startswith(("http://", "https://")):
+        parts = urlparse.urlsplit(text)
+        if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
             return None, f"{key} must be an http(s) URL"
+        if "@" in parts.netloc:
+            return None, f"{key} must not carry a user name or password"
+        if parts.query or parts.fragment:
+            return None, f"{key} must not carry a query or fragment"
+        if parts.scheme.lower() == "http":
+            host = parts.hostname.lower()
+            try:
+                addr = ipaddress.ip_address(host)
+            except ValueError:
+                try:
+                    addr = ipaddress.IPv4Address(socket.inet_aton(host))
+                except (OSError, ValueError):
+                    addr = None
+            if addr is not None:
+                at_home = addr.is_private or addr.is_loopback
+            else:
+                at_home = "." not in host or host.endswith(_HOME_SUFFIXES)
+            if not at_home:
+                return None, f"{key} may use plain http:// only for a host on your own network"
         return text, ""
     if kind == "csv":
         if not _CSV.match(text):

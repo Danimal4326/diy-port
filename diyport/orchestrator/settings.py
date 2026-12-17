@@ -20,6 +20,7 @@ SETTINGS_FILE = "orchestrator.json"
 STATUS_FILE = "orchestrator-status.json"
 RETRY_FILE = "orchestrator-retry"
 DEFAULT_INTERVAL = 30
+MAX_INTERVAL = 86400
 
 
 def settings_path(state_dir):
@@ -73,6 +74,8 @@ def _normalize(endpoint, report_key, control_key, interval, ca, commands=None):
         raise ValueError("interval must be a positive integer") from e
     if interval <= 0:
         raise ValueError("interval must be positive")
+    if interval > MAX_INTERVAL:
+        raise ValueError(f"interval must be at most {MAX_INTERVAL} seconds")
     return {
         "endpoint": endpoint,
         "report_key": report_key,
